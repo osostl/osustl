@@ -4540,7 +4540,7 @@ function renderAdmin(app){
   app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
   if ($("#nagAbs")) $("#nagAbs").onclick = () => { S.aTab = "follow"; render(); };
   if ($("#nagBk")) $("#nagBk").onclick = async e => { e.target.disabled = true; try { await backupAll(); toast("نزلت النسخة الاحتياطية"); render(); } catch (x) { console.error(x); toast("تعذّر أخذ النسخة"); e.target.disabled = false; } };
-  ({dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
+  ({dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
 }
 
 function adminDash(el){
@@ -7328,6 +7328,14 @@ async function archCollect(days){
       if (r.status === "signed") out.push({kind: "طلب توقيع", dept: ROLES[r.from] || r.from || "", label: r.title + " — الموقّع", date: r.at, path: `signFiles/${r.id}_signed`, fname: r.title + " - موقّع", sign: r.id}); });
   } catch (e) { console.error(e); }
   return out;
+}
+/* مختبر الأمن السيبراني: رابط المختبر المستقل (lab.osustl.com) — الدخول بمفتاح التقني أو برابط دعوة يصدره التقني */
+const LAB_URL = "https://lab.osustl.com";
+function labCard(el){
+  if (S.adminRole !== "admin") return;
+  el.insertAdjacentHTML("beforeend", `<div class="card" id="labCard"><h2>🧪 مختبر الأمن السيبراني</h2>
+  <p class="muted" style="margin-top:0">مختبر مستقل على خادم منفصل، فترة تجريبية. الدخول كتقني عام بمفتاح التقني، والمدربون والمتدربون للتجربة برابط دعوة تصدره من لوحة التقني داخل المختبر.</p>
+  <a class="btn pri" style="text-decoration:none" href="${LAB_URL}" target="_blank" rel="noopener">فتح المختبر ↗</a></div>`);
 }
 /* where the Firestore reads go: the totals the devices sent today and yesterday, by account type and collection (estimate) */
 const RM_N = {trainer: "المدربين", student: "المتدربين"};
