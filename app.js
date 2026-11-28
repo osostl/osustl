@@ -1757,7 +1757,7 @@ function appModal(id){ ensureFin();
       ${appCan("admission") && APP_OPEN.includes(st) ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center"><select id="apDk" style="width:auto">${Object.entries(APP_DOC).map(([k, v]) => `<option value="${k}" ${miss[0] === k ? "selected" : ""}>${v}</option>`).join("")}</select><label class="btn sm" for="apDf" style="cursor:pointer">+ رفع مستند</label><input type="file" id="apDf" accept="image/*,application/pdf" style="display:none">
         <button class="btn sm gold" id="apReqDocs">📩 طلب استكمال من المتقدم</button></div>` : ""}</div>
     ${a.fin ? `<div class="card" style="background:var(--gold-pale);display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 16px"><div style="grid-column:1/-1"><b>💳 اعتماد المالية</b></div>
-      ${row("البرنامج", esc(fin.programName || ""))}${row("الرسوم", SAR(fin.fee))}${fin.discount ? row("الخصم", SAR(fin.discount) + (fin.discountNote ? " · " + esc(fin.discountNote) : "")) : ""}${row("الصافي", SAR(net))}${row("الخطة", esc(PLANS[fin.plan] || "") + (fin.plan === "monthly" ? ` · ${fin.months} أشهر` : ""))}${row("أول قسط", esc(fin.start || ""))}
+      ${row("البرنامج", esc(fin.programName || ""))}${row("الرسوم", SAR(fin.fee))}${fin.discount ? row("الخصم", SAR(fin.discount) + (fin.discountNote ? " · " + esc(fin.discountNote) : "")) : ""}${row("الصافي", SAR(net))}${row("الخطة", esc(PLANS[fin.plan] || "") + (fin.plan === "monthly" ? ` · ${fin.months} أشهر` : fin.plan === "term" ? ` · ${fin.months} فصول` : ""))}${row("أول قسط", esc(fin.start || ""))}
       ${row("الشريك", esc(fin.partner ? (parts.find(p => p.id === fin.partner) || {}).name || "" : ""))}${first ? row("الدفعة الأولى", first.amount ? `${SAR(first.amount)} · ${esc(first.method || "")}${first.ref ? " · " + esc(first.ref) : ""}${first.img ? ` <button class="btn sm" id="apFirstImg">الإيصال</button>` : ""}` : `بدون دفعة مقدمة: ${esc(first.why || "")}`) : ""}${row("ملاحظة المالية", esc(fin.note || ""))}</div>` : ""}
     ${["academic", "enrolled"].includes(st) || a.pledge ? `<div class="card" style="padding:10px"><b>✍️ الإقرار والتعهد:</b> ${a.pledge ? (a.pledge.paper ? `استلمنا نسخة موقّعة ورقياً (${esc(String(a.pledge.at || "").slice(0, 10))})` : `وافق إلكترونياً باسم «${esc(a.pledge.name)}» · ${esc(String(a.pledge.at || "").slice(0, 16).replace("T", " "))}`) : `<span style="color:var(--abs)">ما وقّع بعد</span>`}
       <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn sm" id="apPrint">🖨️ طباعة عقد التسجيل</button>
@@ -1888,7 +1888,7 @@ async function appOpenFin(a){ ensureFin();
   const f = a.fin || {}, plan = f.plan || a.plan || "full", start = f.start || today(), months = f.months || 4, net = Math.max(0, (Number(f.fee) || 0) - (Number(f.discount) || 0)), first = f.first || {};
   let acc = (S.finAcc || {})[a.num];
   if (!acc) {
-    acc = {num: a.num, name: a.name, program: f.program || "", fee: Number(f.fee) || 0, discount: Number(f.discount) || 0, discountNote: f.discountNote || "", plan, start, months, installments: buildPlan(net, plan, start, months), phone: a.phone || "", partner: f.partner || "", updatedAt: new Date().toISOString()};
+    acc = {num: a.num, name: a.name, program: f.program || "", fee: Number(f.fee) || 0, discount: Number(f.discount) || 0, discountNote: f.discountNote || "", plan, start, months, installments: buildPlan(net, plan, start, months, "", null, f.termGap), phone: a.phone || "", partner: f.partner || "", updatedAt: new Date().toISOString()};
     await setDoc(ref("finAccounts/" + a.num), acc); S.finAcc = S.finAcc || {}; S.finAcc[a.num] = clone(acc);
     logAction("حفظ حساب مالي", `${a.name} · ${PLANS[plan]} · ${SAR(net)} (من طلب الالتحاق)`);
   }
@@ -1912,7 +1912,7 @@ async function appOpenFin(a){ ensureFin();
 // the registration contract: his data, the approved fees and plan, the pledge, and signature lines
 function appContract(a){
   const w = openPrint(); if (!w) return;
-  const f = a.fin || {}, net = Math.max(0, (Number(f.fee) || 0) - (Number(f.discount) || 0)), plan = buildPlan(net, f.plan || a.plan || "full", f.start || today(), f.months || 4);
+  const f = a.fin || {}, net = Math.max(0, (Number(f.fee) || 0) - (Number(f.discount) || 0)), plan = buildPlan(net, f.plan || a.plan || "full", f.start || today(), f.months || 4, "", null, f.termGap);
   const row = (k, v) => `<div><b>${k}:</b> ${esc(v || "—")}</div>`, txt = (S.admPub || {}).pledge || APP_PLEDGE;
   const html = `<h1>عقد تسجيل متدرب</h1>
     <div class="info">${row("رقم الطلب", a.id)}${row("الاسم", a.name)}${row("رقم الهوية / الإقامة", a.nid)}${row("الجوال", a.phone)}${row("البرنامج", f.programName || a.programName)}${row("الرقم الأكاديمي", a.num || "يصدر بعد التسجيل")}</div>
@@ -7765,7 +7765,7 @@ function syncFinClear(){
 }
 
 /* ================= finance ================= */
-const PLANS = {full: "كامل المبلغ", half: "50% / 50%", monthly: "أقساط شهرية", qasima: "قسيمة بلس (تابي / تمارا)"};
+const PLANS = {full: "كامل المبلغ", half: "50% / 50%", monthly: "أقساط شهرية", term: "أقساط فصلية", qasima: "قسيمة بلس (تابي / تمارا)"};
 const METHODS = ["تحويل بنكي", "نقد", "مدى / شبكة", "قسيمة بلس", "دفع إلكتروني"];
 const SAR = n => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-US", {maximumFractionDigits: 2}) + " ر.س";
 const addMonths = (d, k) => { const [y, m, dd] = d.split("-").map(Number); const t = new Date(Date.UTC(y, m - 1 + k, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(dd, last)).padStart(2, "0")}`; };
@@ -7816,11 +7816,18 @@ async function setPayDay(num, day){
   try { await setDoc(ref("finAccounts/" + num), {payDay: day, installments: inst}, {merge: true}); logAction("يوم السداد", `${acc.name || num} · ${num} · ${day ? "يوم " + day : "بدون"}`); }
   catch (e) { S.finAcc[num] = before; afterData(); handleWriteErr(e); }
 }
-function buildPlan(net, plan, start, months, second, day){
-  const L = buildPlan0(net, plan, start, months, second); return day ? L.map(x => ({...x, due: onDay(x.due, day)})) : L;
+const TERM_GAP = 2.5;   // default months between term installments (one term of the split-semester system ≈ two and a half months)
+const termDue = (start, i, g) => { const t = i * g, w = Math.floor(t + 1e-9), f = t - w, d = addMonths(start, w); if (f < 0.01) return d; const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd + Math.round(f * 30))).toISOString().slice(0, 10); };
+const termGapOf = g => Math.max(0.5, Math.min(12, Math.round((Number(g) || TERM_GAP) * 2) / 2));
+function buildPlan(net, plan, start, months, second, day, gap){
+  const L = buildPlan0(net, plan, start, months, second, gap); return day ? L.map(x => ({...x, due: onDay(x.due, day)})) : L;
 }
-function buildPlan0(net, plan, start, months, second){
+function buildPlan0(net, plan, start, months, second, gap){
   if (!net || !start) return [];
+  if (plan === "term") {
+    const n = Math.max(1, Math.min(20, Number(months) || 10)), g = termGapOf(gap), a = Math.floor(net / n * 100) / 100;
+    return Array.from({length: n}, (_, i) => ({due: termDue(start, i, g), amount: i === n - 1 ? Math.round((net - a * (n - 1)) * 100) / 100 : a}));
+  }
   if (plan === "half") { const a = Math.round(net / 2 * 100) / 100; return [{due: start, amount: a}, {due: second || addMonths(start, 2), amount: Math.round((net - a) * 100) / 100}]; }
   if (plan === "monthly") {
     const n = Math.max(2, Math.min(60, Number(months) || 4)), a = Math.floor(net / n * 100) / 100;
@@ -8151,7 +8158,8 @@ function openFinAccount(num){ ensureFin();
       <div class="row" style="margin-top:8px">
         <label class="f grow" for="fPl">طريقة السداد<select id="fPl">${Object.entries(PLANS).map(([k, v]) => `<option value="${k}" ${acc.plan === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
         <label class="f" for="fSt" style="width:160px">تاريخ أول دفعة<input type="date" id="fSt" value="${esc(acc.start || today())}"></label>
-        <label class="f" for="fMo" style="width:110px;${acc.plan === "monthly" ? "" : "display:none"}">عدد الأشهر<input type="number" id="fMo" min="2" max="60" value="${acc.months || 4}"></label>
+        <label class="f" for="fMo" style="width:110px;${["monthly", "term"].includes(acc.plan) ? "" : "display:none"}">${acc.plan === "term" ? "عدد الفصول" : "عدد الأشهر"}<input type="number" id="fMo" min="1" max="60" value="${acc.months || (acc.plan === "term" ? 10 : 4)}"></label>
+        <label class="f" for="fGap" style="width:120px;${acc.plan === "term" ? "" : "display:none"}">كل كم شهر<input type="number" id="fGap" min="0.5" max="12" step="0.5" value="${acc.termGap || TERM_GAP}"></label>
         <label class="f" for="fSec" style="width:160px;${acc.plan === "half" ? "" : "display:none"}">موعد الدفعة الثانية<input type="date" id="fSec" value="${esc(acc.second || "")}"></label>
         <label class="f" for="fPd" style="width:130px">يوم السداد الشهري<select id="fPd"><option value="">—</option>${PAY_DAYS.map(d => `<option value="${d}" ${acc.payDay === d ? "selected" : ""}>يوم ${d}</option>`).join("")}</select></label>
         <button class="btn sm" id="fGen" style="align-self:flex-end">توليد الجدول</button>
@@ -8191,7 +8199,7 @@ function openFinAccount(num){ ensureFin();
       ${rcptBtns("payments", p)}<button class="btn sm" data-prc="${esc(p.id)}">السند</button>${p.void ? `<button class="btn sm gold" data-pres="${esc(p.id)}">استرجاع</button>` : `<button class="btn sm danger" data-pv="${esc(p.id)}">إلغاء</button>`}</div>`).join("") || `<span class="muted">ما فيه دفعات</span>`}</div></div>
     <div class="row"><button class="btn sm" id="fStmt">كشف حساب PDF</button>${acc.phone ? `<a class="btn sm gold" target="_blank" rel="noopener" href="https://wa.me/${normPhone(acc.phone)}?text=${encodeURIComponent(finReminder(s, st))}">تذكير واتساب</a>` : ""}</div>`;
     $("#fx").onclick = () => { S._finModal = null; closeModal(); };
-    const readForm = () => { acc.program = $("#fP").value; acc.fee = Number($("#fFee").value) || 0; acc.discount = Number($("#fDis").value) || 0; acc.discountNote = $("#fDisN").value.trim(); acc.plan = $("#fPl").value; acc.start = $("#fSt").value; acc.months = Number($("#fMo").value) || 4; acc.second = $("#fSec").value; acc.phone = $("#fPh").value.trim(); acc.email = ($("#fEm") ? $("#fEm").value.trim().toLowerCase().slice(0, 120) : acc.email || ""); acc.partner = $("#fPar").value;
+    const readForm = () => { acc.program = $("#fP").value; acc.fee = Number($("#fFee").value) || 0; acc.discount = Number($("#fDis").value) || 0; acc.discountNote = $("#fDisN").value.trim(); acc.plan = $("#fPl").value; acc.start = $("#fSt").value; acc.months = Number($("#fMo").value) || 4; acc.termGap = termGapOf($("#fGap") ? $("#fGap").value : acc.termGap); acc.second = $("#fSec").value; acc.phone = $("#fPh").value.trim(); acc.email = ($("#fEm") ? $("#fEm").value.trim().toLowerCase().slice(0, 120) : acc.email || ""); acc.partner = $("#fPar").value;
       document.querySelectorAll("[data-idue]").forEach(x => { const k = Number(x.dataset.idue); if (acc.installments[k]) acc.installments[k].due = x.value; });
       document.querySelectorAll("[data-iamt]").forEach(x => { const k = Number(x.dataset.iamt); if (acc.installments[k]) acc.installments[k].amount = Number(x.value) || 0; }); };
     /* the installment total always follows the net: change one amount and the unpaid installments after it share the difference */
@@ -8227,14 +8235,14 @@ function openFinAccount(num){ ensureFin();
     $("#xAdd").onclick = () => { const label = $("#xT").value === "_o" ? $("#xL").value.trim() : $("#xT").value, amount = Number($("#xA").value) || 0; if (!label || amount <= 0) return toast("اختر النوع واكتب المبلغ"); saveExtras([...(acc.extras || []), {label, amount, date: $("#xD").value || today()}], `رسوم إضافية: ${label} ${amount}`); };
     $("#modalBox").querySelectorAll("[data-xdel]").forEach(b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟"; return; } const l = [...(acc.extras || [])]; const [x] = l.splice(Number(b.dataset.xdel), 1); saveExtras(l, `حذف رسوم إضافية: ${x.label}`); });
     $("#fP").onchange = () => { readForm(); const p = progs.find(x => x.id === acc.program); if (p) acc.fee = Number(p.fee) || 0; draw(); };
-    $("#fPl").onchange = () => { readForm(); acc.installments = buildPlan(Math.max(0, acc.fee - acc.discount), acc.plan, acc.start, acc.months, acc.second, acc.payDay); draw(); };
+    $("#fPl").onchange = () => { readForm(); if (acc.plan === "term" && (acc.months < 2 || acc.months === 4)) acc.months = 10; acc.installments = buildPlan(Math.max(0, acc.fee - acc.discount), acc.plan, acc.start, acc.months, acc.second, acc.payDay, acc.termGap); draw(); };
     $("#fPd").onchange = () => { readForm(); acc.payDay = Number($("#fPd").value) || null; acc.installments = applyPayDay(acc, acc.payDay, paysOf(num)); draw(); };
-    $("#fGen").onclick = () => { readForm(); acc.installments = buildPlan(Math.max(0, acc.fee - acc.discount), acc.plan, acc.start, acc.months, acc.second, acc.payDay); draw(); };
+    $("#fGen").onclick = () => { readForm(); acc.installments = buildPlan(Math.max(0, acc.fee - acc.discount), acc.plan, acc.start, acc.months, acc.second, acc.payDay, acc.termGap); draw(); };
     $("#fSave").onclick = async () => {
       readForm();
       const net = Math.max(0, acc.fee - acc.discount), sumI = Math.round(acc.installments.reduce((a, i) => a + i.amount, 0) * 100) / 100;
       if (!acc.fee) return toast("حدد الرسوم");
-      if (!acc.installments.length) acc.installments = buildPlan(net, acc.plan, acc.start, acc.months, acc.second, acc.payDay);
+      if (!acc.installments.length) acc.installments = buildPlan(net, acc.plan, acc.start, acc.months, acc.second, acc.payDay, acc.termGap);
       else if (Math.abs(sumI - net) > 0.01) return toast(`مجموع الدفعات ${SAR(sumI)} لازم يساوي الصافي ${SAR(net)}`);
       acc.num = num; acc.name = s.name; acc.updatedAt = new Date().toISOString();
       try { await setDoc(ref("finAccounts/" + num), acc); S.finAcc[num] = clone(acc); logAction("حفظ حساب مالي", `${s.name} · ${PLANS[acc.plan]} · ${SAR(net)}`); toast("انحفظ الحساب"); draw(); }
@@ -8434,6 +8442,17 @@ function refitFee(acc, fee, pays){
   else { const a = Math.floor(rest / open.length * 100) / 100; out = [...keep, ...open.map((x, i) => ({...x, amount: i === open.length - 1 ? Math.round((rest - a * (open.length - 1)) * 100) / 100 : a}))]; }
   return {...acc, fee: Number(fee) || 0, installments: out.sort((a, b) => String(a.due).localeCompare(String(b.due)))};
 }
+/* switch an account to term installments: fully paid installments stay, what is left of the net is split over n terms from start */
+function termFit(acc, n, start, gap, pays, amt){
+  const net = Math.max(0, Math.round(((Number(acc.fee) || 0) - (Number(acc.discount) || 0)) * 100) / 100);
+  const sched = accStatus(acc, pays || []).sched.filter(i => i.xi === undefined), L = acc.installments || [];
+  const paid = new Set(sched.filter(i => i.st === "paid").map(i => i.ix)), keep = L.filter((x, ix) => paid.has(ix));
+  const rest = Math.round((net - keep.reduce((a, x) => a + (Number(x.amount) || 0), 0)) * 100) / 100;
+  let add = [];
+  if (rest > 0.001 && amt > 0) { const k = Math.min(30, Math.ceil(rest / amt - 1e-9)), g = termGapOf(gap); add = Array.from({length: k}, (_, i) => ({due: termDue(start, i, g), amount: i === k - 1 ? Math.round((rest - amt * (k - 1)) * 100) / 100 : amt})); }
+  else if (rest > 0.001) add = buildPlan0(rest, "term", start, n, "", gap);
+  return [...keep, ...add].sort((a, b) => String(a.due).localeCompare(String(b.due)));
+}
 function feeSyncModal(){
   S._finModal = null; S._modalGroup = null;   // an account window left open earlier would redraw over this one
   const orph = feeOrphans().sort((a, b) => a.num.localeCompare(b.num)), progs = (S.finSet && S.finSet.programs) || [];
@@ -8534,6 +8553,13 @@ function progReviewModal(){
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 8px"><label class="row" style="gap:4px"><input type="checkbox" id="prAll"> تحديد الظاهرين</label>
       <select id="prBulk" style="width:auto">${opts("")}</select><button class="btn sm" id="prApply">تطبيق على المحددين</button>
       <label class="row" style="gap:4px;margin-inline-start:auto"><input type="checkbox" id="prFee" checked> وحدّث رسوم اللي تغيّر برنامجهم</label></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin:0 0 8px;padding:8px;border:1px dashed var(--line);border-radius:10px"><b style="align-self:center">📅 خطة فصلية للمحددين:</b>
+      <label class="f" style="width:110px">الفصول المتبقية<input type="number" id="ptN" min="1" max="20" value="10"></label>
+      <label class="f" style="width:130px">أو مبلغ كل فصل<input type="number" id="ptA" min="0" placeholder="مثل 999"></label>
+      <label class="f" style="width:150px">موعد القسط الفصلي الجاي<input type="date" id="ptS" value="${today()}"></label>
+      <label class="f" style="width:110px">كل كم شهر<input type="number" id="ptG" min="0.5" max="12" step="0.5" value="${TERM_GAP}"></label>
+      <button class="btn sm gold" id="ptGo">حوّل وحفظ</button>
+      <span class="muted" style="font-size:12px;flex-basis:100%">الأقساط المدفوعة تبقى مثل ما هي. المبلغ الباقي يتقسم على عدد الفصول، ولو كتبت «مبلغ كل فصل» يصير كل قسط بهذا المبلغ والأخير بالباقي.</span></div>
     <div class="tbl" style="max-height:50vh;overflow:auto"><table><thead><tr><th></th><th class="nm">الطالب</th><th>الرسوم</th><th>المدفوع</th><th class="nm">البرنامج</th></tr></thead><tbody>
     ${accs.map((a, i) => `<tr data-prr="${i}"><td><input type="checkbox" data-prc="${i}"></td><td class="nm">${esc(nm(a))} <span class="muted">${esc(a.num)}</span></td><td>${SAR(a.fee)}</td><td>${SAR(accStatus(a, paysOf(a.num)).paid)}</td><td class="nm"><select data-prs="${i}" style="min-width:230px">${opts(progOfAcc(a) ? a.program : "")}</select></td></tr>`).join("")}
     </tbody></table></div>
@@ -8549,6 +8575,19 @@ function progReviewModal(){
   $("#prX").onclick = () => closeModal();
   $("#prAll").onchange = e => accs.forEach((a, i) => { if (document.querySelector(`[data-prr="${i}"]`).style.display !== "none") document.querySelector(`[data-prc="${i}"]`).checked = e.target.checked; });
   $("#prApply").onclick = () => { const v = $("#prBulk").value; let k = 0; document.querySelectorAll("[data-prc]").forEach(x => { if (x.checked) { sel(x.dataset.prc).value = v; x.checked = false; k++; } }); $("#prAll").checked = false; ch(); toast(k ? `انطبق على ${k}، اضغط حفظ التغييرات` : "حدد طلاب أول"); };
+  $("#ptGo").onclick = async e => {
+    const picked = accs.filter((a, i) => document.querySelector(`[data-prc="${i}"]`).checked);
+    if (!picked.length) return toast("حدد الطلاب أول (تقدر تفلتر على البرنامج وتضغط «تحديد الظاهرين»)");
+    const n = Math.max(1, Math.min(20, Number($("#ptN").value) || 0)), start = $("#ptS").value, g = termGapOf($("#ptG").value), amt = Math.max(0, Number($("#ptA").value) || 0);
+    if (!n || !start) return toast("اكتب عدد الفصول وموعد القسط الجاي");
+    if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = `متأكد؟ (${picked.length} طالب)`; return; }
+    e.target.disabled = true; const rows = [], fails = [];
+    picked.forEach(a => { try { rows.push({num: a.num, d: {plan: "term", months: n, termGap: g, start, installments: termFit(a, n, start, g, paysOf(a.num), amt)}}); rows[rows.length - 1].d.months = rows[rows.length - 1].d.installments.length; } catch (x) { console.error(x); fails.push({num: a.num, why: "حساب الأقساط"}); } });
+    try { const r = await saveFinParts(rows); fails.push(...r.failed);
+      logAction("تحويل لخطة فصلية", `${r.done} حساب · ${amt ? SAR(amt) + " للفصل" : n + " فصول"} كل ${g} شهر`); progReviewModal();
+      const c = $("#prCh"); if (c) { c.textContent = fails.length ? `انحفظ ${r.done} · ` + finFailMsg(fails) : `✓ تحوّل ${r.done} حساب لخطة فصلية`; c.style.color = fails.length ? "#b42318" : "#1a7f37"; c.style.fontWeight = "700"; }
+    } catch (x) { handleWriteErr(x); e.target.disabled = false; }
+  };
   $("#prSave").onclick = async e => {
     const L = changed(); if (!L.length) return toast("ما فيه تغييرات");
     const msg = (t, c) => { const el = $("#prCh"); if (el) { el.textContent = t; el.style.color = c || ""; el.style.fontWeight = c ? "700" : ""; } };
