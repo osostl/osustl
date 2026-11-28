@@ -2263,9 +2263,10 @@ function renderTop(){
     if (S.role === "trainer" && S.trainers[S.me]) who = trainerTitle(S.trainers[S.me]);
     if (S.role === "admin") who = ROLES[S.adminRole];
     if (S.role === "student" && S.myStudent) who = S.myStudent.name;
-    w.innerHTML = `<span>${esc(who)}</span>${S.role ? `<button class="btn ghost sm" id="guideBtn">📘 الأدلة</button>${S.role === "trainer" || S.role === "student" ? `<button class="btn ghost sm" id="corrBtn">📢 التعاميم${corrBadge()}</button>` : ""}${S.role === "admin" && S.adminRole === "academic" && !RO() ? `<button class="btn ghost sm" id="acCircBtn">📢 تعميم أكاديمي</button>` : ""}${(S.role === "trainer" || (S.role === "admin" && S.adminRole !== "auditor")) ? `<button class="btn ghost sm" id="drBtn">📋 الطلبات</button>` : ""}${S.adminRole === "tech" && S.role === "admin" ? "" : `<button class="btn ghost sm" id="tkBtn">🛠️ الدعم التقني${tkMineBadge()}</button>`}` : ""}${S.site && S.site.vapid && !pushOn() ? `<button class="btn ghost sm" id="pushBtn">تفعيل الإشعارات</button>` : ""}<button class="btn ghost sm" id="out">خروج</button>`;
+    w.innerHTML = `<span>${esc(who)}</span>${S.role ? `<button class="btn ghost sm" id="guideBtn">📘 الأدلة</button>${labAccess() ? `<button class="btn ghost sm" id="labBtn">🧪 المختبر</button>` : ""}${S.role === "trainer" || S.role === "student" ? `<button class="btn ghost sm" id="corrBtn">📢 التعاميم${corrBadge()}</button>` : ""}${S.role === "admin" && S.adminRole === "academic" && !RO() ? `<button class="btn ghost sm" id="acCircBtn">📢 تعميم أكاديمي</button>` : ""}${(S.role === "trainer" || (S.role === "admin" && S.adminRole !== "auditor")) ? `<button class="btn ghost sm" id="drBtn">📋 الطلبات</button>` : ""}${S.adminRole === "tech" && S.role === "admin" ? "" : `<button class="btn ghost sm" id="tkBtn">🛠️ الدعم التقني${tkMineBadge()}</button>`}` : ""}${S.site && S.site.vapid && !pushOn() ? `<button class="btn ghost sm" id="pushBtn">تفعيل الإشعارات</button>` : ""}<button class="btn ghost sm" id="out">خروج</button>`;
     if ($("#pushBtn")) $("#pushBtn").onclick = () => enablePush(false);
     if ($("#guideBtn")) $("#guideBtn").onclick = () => guidesModal();
+    if ($("#labBtn")) $("#labBtn").onclick = () => openLab();
     if ($("#corrBtn")) $("#corrBtn").onclick = () => { watchCorr(); S._corrOpen = null; S._corrList = true; corrModal(); };
     if ($("#acCircBtn")) $("#acCircBtn").onclick = () => { watchCorr(); S.view = "admin"; S.aTab = "corr"; S._corrT = "circ"; S._corrF = {openNow: true}; render(); window.scrollTo(0, 0); };
     if ($("#tkBtn")) $("#tkBtn").onclick = () => ticketsModal();
@@ -4635,6 +4636,7 @@ function openGroup(id){
       <datalist id="courses">${courses.map(c => `<option value="${esc(c)}">`).join("")}</datalist>
       <label class="f grow" for="mt2">المدرب/ة<select id="mt2">${trainerOptions(g ? g.trainerId : "")}</select></label>
       <label class="f" for="mts" style="min-width:150px">عدد المحاضرات الكلي<input type="number" id="mts" min="0" value="${esc(g && g.totalSessions || "")}" placeholder="لحساب الحرمان"></label>
+      <label class="f" for="mlab" style="min-width:150px">مقرر المختبر السيبراني (اختياري)<input id="mlab" dir="ltr" list="labCodes" value="${esc(g && g.labCode || "")}" placeholder="مثل IT101"><datalist id="labCodes">${LAB_CODES.map(c => `<option value="${c}">`).join("")}</datalist></label>
       <label class="f grow" for="mlk" style="min-width:220px">رابط Teams<input type="url" id="mlk" dir="ltr" value="${esc(g && g.meetLink || "")}" placeholder="https://teams.microsoft.com/..."></label>
       <label class="f" for="mm" style="min-width:130px">نمط الحضور<select id="mm"><option value="">—</option>${["حضوري","عن بعد"].map(m => `<option ${g && g.mode===m?"selected":""}>${m}</option>`).join("")}</select></label>
     </div>
@@ -4670,7 +4672,7 @@ function openGroup(id){
   renderModalStudents();
   $("#mx").onclick = closeModal;
   const base = () => { const c = S.groups[S._modalGroup]; const d = c ? clone(c) : {course: "", trainerId: "", mode: "", students: [], sessions: []}; delete d.id; return d; };
-  const header = d => { d.course = $("#mc").value.trim(); d.trainerId = $("#mt2").value; d.mode = $("#mm").value; const l = $("#mlk").value.trim(); d.meetLink = validLink(l) ? l : ""; d.totalSessions = Math.max(0, Math.round(Number($("#mts").value) || 0)); d.evalOpen = $("#mev").checked; return d; };
+  const header = d => { d.course = $("#mc").value.trim(); d.trainerId = $("#mt2").value; d.mode = $("#mm").value; const l = $("#mlk").value.trim(); d.meetLink = validLink(l) ? l : ""; d.totalSessions = Math.max(0, Math.round(Number($("#mts").value) || 0)); d.evalOpen = $("#mev").checked; const lc = ($("#mlab") ? $("#mlab").value : "").trim().toUpperCase(); if (LAB_CODES.includes(lc)) d.labCode = lc; else delete d.labCode; return d; };
   const write = d => { writeGroup(S._modalGroup, d); renderModalStudents(); };
   $("#msave").onclick = () => { if (!$("#mc").value.trim()) return toast("اكتب اسم المقرر"); write(header(base())); toast("تم الحفظ"); };
   $("#saddS").onclick = () => {
@@ -7329,13 +7331,35 @@ async function archCollect(days){
   } catch (e) { console.error(e); }
   return out;
 }
-/* مختبر الأمن السيبراني: رابط المختبر المستقل (lab.osustl.com) — الدخول بمفتاح التقني أو برابط دعوة يصدره التقني */
+/* مختبر الأمن السيبراني (lab.osustl.com): الدخول بحساب البوابة — خدمة osos-push تصدر رابطاً موقّعاً حسب الدور والشعب (حقل labCode في الشعبة) */
 const LAB_URL = "https://lab.osustl.com";
+const LAB_CODES = ["IT101","CYB101","ENG101","PRG101","MTH101","COM101","NET201","SYS201","ENG202","SYS202","PRG202","STA201","NET301","CRY301","DBS301","WEB302","GRC303","CLD301","SOC401","PEN403","RSK404","IR402","PRJ405","CRT406"];
+function labAccess(){
+  if (S.role === "admin") return ["admin", "tech"].includes(S.adminRole);
+  if (S.role === "trainer") return Object.values(S.groups || {}).some(g => g.labCode && g.trainerId === S.me);
+  if (S.role === "student") return Object.values(S.groups || {}).some(g => g.labCode && (g.memberNums || []).includes(S.myNum));
+  return false;
+}
+async function openLab(course){
+  const url = ((S.site || {}).pushUrl || "").replace(/\/+$/, "");
+  const w = window.open("about:blank", "_blank");   // يُفتح فوراً حتى لا يمنعه المتصفح، ثم ينتقل للرابط
+  try {
+    if (!url) throw new Error("no service");
+    const r = await fetch(url + "/lab-link", {method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + await S.authUser.getIdToken()}, body: JSON.stringify(course ? {course} : {})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.url) throw new Error(j.error || "failed");
+    if (w) w.location = j.url; else location.href = j.url;
+  } catch (e) {
+    if (w) w.close();
+    toast(e.message === "no_lab_courses" ? "ما عندك مقررات في المختبر حالياً" : e.message === "lab_not_configured" ? "المختبر غير مربوط بالخدمة بعد" : "تعذّر فتح المختبر، حاول مرة ثانية");
+  }
+}
 function labCard(el){
-  if (S.adminRole !== "admin") return;
+  if (!labAccess()) return;
   el.insertAdjacentHTML("beforeend", `<div class="card" id="labCard"><h2>🧪 مختبر الأمن السيبراني</h2>
-  <p class="muted" style="margin-top:0">مختبر مستقل على خادم منفصل، فترة تجريبية. الدخول كتقني عام بمفتاح التقني، والمدربون والمتدربون للتجربة برابط دعوة تصدره من لوحة التقني داخل المختبر.</p>
-  <a class="btn pri" style="text-decoration:none" href="${LAB_URL}" target="_blank" rel="noopener">فتح المختبر ↗</a></div>`);
+  <p class="muted" style="margin-top:0">${S.role === "admin" ? "تدخل كتقني عام بصلاحية كاملة على كل المقررات والشعب." : S.role === "trainer" ? "تدخل بشعبك فقط: فتح التمارين للمتدربين، المتابعة، والتقييم." : "تمارينك العملية في بيئة خاصة بك، بالترتيب حسب ما يفتحه المدرب."}</p>
+  <button class="btn pri" type="button" id="labGo">دخول المختبر ↗</button></div>`);
+  const b = el.querySelector("#labGo"); if (b) b.onclick = () => openLab();
 }
 /* where the Firestore reads go: the totals the devices sent today and yesterday, by account type and collection (estimate) */
 const RM_N = {trainer: "المدربين", student: "المتدربين"};
@@ -8433,14 +8457,13 @@ function feeSyncModal(){
   $("#fsGo").onclick = async e => {
     const p = picked(); if (!p.length) return toast("حدد طالب واحد على الأقل");
     if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = `متأكد؟ تطبيق على ${p.length} حساب`; return; }
-    e.target.disabled = true; let done = 0;
+    e.target.disabled = true; let done = 0; const fails = [];
     try {
       for (let i = 0; i < p.length; i += 400) {
-        const b = writeBatch(db), part = p.slice(i, i + 400).map(r => ({num: r.acc.num, nw: refitFee(r.acc, r.pr.fee, paysOf(r.acc.num))}));
-        part.forEach(x => b.set(ref("finAccounts/" + x.num), {fee: x.nw.fee, installments: x.nw.installments}, {merge: true}));
-        await b.commit(); part.forEach(x => { S.finAcc[x.num] = {...S.finAcc[x.num], fee: x.nw.fee, installments: x.nw.installments}; }); done += part.length;
+        const part = p.slice(i, i + 400).map(r => { const nw = refitFee(r.acc, r.pr.fee, paysOf(r.acc.num)); return {num: r.acc.num, d: {fee: nw.fee, installments: nw.installments}}; });
+        const r = await saveFinParts(part); done += r.done; fails.push(...r.failed);
       }
-      logAction("ربط الحسابات برسوم البرامج", `${done} حساب`); toast(`تم تحديث ${done} حساب`); closeModal();
+      logAction("ربط الحسابات برسوم البرامج", `${done} حساب`); toast(`تم تحديث ${done} حساب` + (fails.length ? ". " + finFailMsg(fails) : "")); if (!fails.length) closeModal(); else e.target.disabled = false;
     } catch (x) { handleWriteErr(x); e.target.disabled = false; if (done) toast(`انحفظ ${done} قبل الخطأ`); }
   };
 }
@@ -8474,15 +8497,28 @@ function feeOrphModal(orph, progs){
     e.target.disabled = true; let done = 0;
     try {
       for (let i = 0; i < list.length; i += 400) {
-        const b = writeBatch(db), part = list.slice(i, i + 400).map(r => { const nw = withFee ? refitFee({...r.a, program: r.pr.id}, r.pr.fee, paysOf(r.a.num)) : {...r.a, program: r.pr.id}; return {num: r.a.num, d: withFee ? {program: r.pr.id, fee: nw.fee, installments: nw.installments} : {program: r.pr.id}}; });
-        part.forEach(x => b.set(ref("finAccounts/" + x.num), x.d, {merge: true}));
-        await b.commit(); part.forEach(x => { S.finAcc[x.num] = {...S.finAcc[x.num], ...x.d}; }); done += part.length;
+        const part = list.slice(i, i + 400).map(r => { const nw = withFee ? refitFee({...r.a, program: r.pr.id}, r.pr.fee, paysOf(r.a.num)) : {...r.a, program: r.pr.id}; return {num: r.a.num, d: withFee ? {program: r.pr.id, fee: nw.fee, installments: nw.installments} : {program: r.pr.id}}; });
+        const r = await saveFinParts(part); done += r.done; if (r.failed.length) toast(finFailMsg(r.failed));
       }
       logAction("ربط الحسابات بالبرامج", `${done} حساب${withFee ? " مع الرسوم" : ""}`); toast(`انربط ${done} حساب ببرنامجه`);
       const left = feeOrphans().sort((a, b) => a.num.localeCompare(b.num)); if (left.length) feeOrphModal(left, progs); else { S._fsSkipOrph = true; feeSyncModal(); }
     } catch (x) { handleWriteErr(x); e.target.disabled = false; if (done) toast(`انحفظ ${done} قبل الخطأ`); }
   };
 }
+/* حفظ مجموعة حسابات مالية: يحذف القيم غير المعرّفة (Firestore يرفضها)، ولو فشلت الدفعة يحفظ واحداً واحداً ويرجع اللي ما انحفظ وسببه */
+const cleanDoc = o => JSON.parse(JSON.stringify(o, (k, v) => (typeof v === "number" && !Number.isFinite(v)) ? 0 : v));
+async function saveFinParts(part){
+  const rows = part.map(x => ({num: x.num, d: cleanDoc(x.d)})), failed = [];
+  try { const b = writeBatch(db); rows.forEach(x => b.set(ref("finAccounts/" + x.num), x.d, {merge: true})); await b.commit(); }
+  catch (e) {
+    console.error(e);
+    for (const x of rows) { try { await setDoc(ref("finAccounts/" + x.num), x.d, {merge: true}); } catch (e2) { console.error(x.num, e2); failed.push({num: x.num, why: e2.code === "permission-denied" ? "صلاحية" : String(e2.message || e2.code || "خطأ").slice(0, 80)}); } }
+  }
+  const ok = rows.filter(x => !failed.some(f => f.num === x.num));
+  ok.forEach(x => { S.finAcc[x.num] = {...S.finAcc[x.num], ...x.d}; });
+  return {done: ok.length, failed};
+}
+const finFailMsg = f => f.length ? `ما انحفظ ${f.length}: ` + f.slice(0, 5).map(x => `${(S.students[x.num] || {}).name || x.num} (${x.why})`).join("، ") : "";
 /* every account with its program, to check the linking and change it: filter by family or program, change one or many, save the changes */
 function progReviewModal(){
   S._finModal = null; S._modalGroup = null;   // an account window left open earlier would redraw over this one
@@ -8515,16 +8551,16 @@ function progReviewModal(){
   $("#prApply").onclick = () => { const v = $("#prBulk").value; let k = 0; document.querySelectorAll("[data-prc]").forEach(x => { if (x.checked) { sel(x.dataset.prc).value = v; x.checked = false; k++; } }); $("#prAll").checked = false; ch(); toast(k ? `انطبق على ${k}، اضغط حفظ التغييرات` : "حدد طلاب أول"); };
   $("#prSave").onclick = async e => {
     const L = changed(); if (!L.length) return toast("ما فيه تغييرات");
-    const withFee = $("#prFee").checked; e.target.disabled = true; let done = 0;
+    const withFee = $("#prFee").checked; e.target.disabled = true; let done = 0; const fails = [];
     try {
       for (let i = 0; i < L.length; i += 400) {
-        const b = writeBatch(db), part = L.slice(i, i + 400).map(({a, v}) => { const pr = progs.find(p => p.id === v);
+        const part = L.slice(i, i + 400).map(({a, v}) => { const pr = progs.find(p => p.id === v);
           if (pr && withFee) { const nw = refitFee({...a, program: v}, pr.fee, paysOf(a.num)); return {num: a.num, d: {program: v, fee: nw.fee, installments: nw.installments}}; }
           return {num: a.num, d: {program: v}}; });
-        part.forEach(x => b.set(ref("finAccounts/" + x.num), x.d, {merge: true}));
-        await b.commit(); part.forEach(x => { S.finAcc[x.num] = {...S.finAcc[x.num], ...x.d}; }); done += part.length;
+        const r = await saveFinParts(part); done += r.done; fails.push(...r.failed);
       }
-      logAction("مراجعة برامج الطلاب", `${done} حساب${withFee ? " مع الرسوم" : ""}`); toast(`انحفظ ${done} تغيير`); progReviewModal();
+      logAction("مراجعة برامج الطلاب", `${done} حساب${withFee ? " مع الرسوم" : ""}`); progReviewModal();
+      if (fails.length) { toast(`انحفظ ${done}. ` + finFailMsg(fails)); const c = $("#prCh"); if (c) c.textContent = finFailMsg(fails); } else toast(`انحفظ ${done} تغيير`);
     } catch (x) { handleWriteErr(x); e.target.disabled = false; if (done) toast(`انحفظ ${done} قبل الخطأ`); }
   };
 }
