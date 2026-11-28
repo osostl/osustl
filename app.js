@@ -8539,7 +8539,7 @@ function progReviewModal(){
     </tbody></table></div>
     <div class="row" style="gap:8px;margin-top:10px;align-items:center"><button class="btn pri" id="prSave">حفظ التغييرات</button><span class="muted" id="prCh"></span></div>`;
   $("#modal").classList.add("on");
-  const sel = i => document.querySelector(`[data-prs="${i}"]`), changed = () => accs.map((a, i) => ({a, v: sel(i).value})).filter(x => x.v !== (progOfAcc(x.a) ? x.a.program : ""));
+  const sel = i => document.querySelector(`[data-prs="${i}"]`), changed = () => accs.map((a, i) => ({a, v: sel(i).value})).filter(x => x.v !== (progOfAcc(x.a) ? String(x.a.program) : ""));
   const vis = () => { const f = $("#prF").value, q = norm($("#prQ").value); let k = 0;
     accs.forEach((a, i) => { const p = progOfAcc(a), ok = (!f || (f === "none" ? !p : f.startsWith("g:") ? p && progGroup(p.name) === f.slice(2) : p && p.id === f)) && (!q || norm(nm(a)).includes(q) || a.num.includes(q)); document.querySelector(`[data-prr="${i}"]`).style.display = ok ? "" : "none"; if (ok) k++; });
     $("#prN").textContent = `${k} طالب ظاهر`; };
@@ -8551,18 +8551,31 @@ function progReviewModal(){
   $("#prApply").onclick = () => { const v = $("#prBulk").value; let k = 0; document.querySelectorAll("[data-prc]").forEach(x => { if (x.checked) { sel(x.dataset.prc).value = v; x.checked = false; k++; } }); $("#prAll").checked = false; ch(); toast(k ? `انطبق على ${k}، اضغط حفظ التغييرات` : "حدد طلاب أول"); };
   $("#prSave").onclick = async e => {
     const L = changed(); if (!L.length) return toast("ما فيه تغييرات");
+    const msg = (t, c) => { const el = $("#prCh"); if (el) { el.textContent = t; el.style.color = c || ""; el.style.fontWeight = c ? "700" : ""; } };
     const withFee = $("#prFee").checked; e.target.disabled = true; let done = 0; const fails = [];
+    msg(`جاري حفظ ${L.length}…`);
     try {
-      for (let i = 0; i < L.length; i += 400) {
-        const part = L.slice(i, i + 400).map(({a, v}) => { const pr = progs.find(p => p.id === v);
-          if (pr && withFee) { const nw = refitFee({...a, program: v}, pr.fee, paysOf(a.num)); return {num: a.num, d: {program: v, fee: nw.fee, installments: nw.installments}}; }
-          return {num: a.num, d: {program: v}}; });
-        const r = await saveFinParts(part); done += r.done; fails.push(...r.failed);
+      const rows = [];
+      for (const {a, v} of L) {
+        try { const pr = progs.find(p => String(p.id) === v);
+          if (pr && withFee) { const nw = refitFee({...a, program: pr.id}, pr.fee, paysOf(a.num)); rows.push({num: a.num, d: {program: pr.id, fee: nw.fee, installments: nw.installments}}); }
+          else rows.push({num: a.num, d: {program: pr ? pr.id : v}}); }
+        catch (x) { console.error(a.num, x); fails.push({num: a.num, why: "حساب الأقساط: " + String(x.message || x).slice(0, 60)}); }
+      }
+      for (let i = 0; i < rows.length; i += 400) {
+        const r = await Promise.race([saveFinParts(rows.slice(i, i + 400)), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 30000))]);
+        done += r.done; fails.push(...r.failed);
       }
       logAction("مراجعة برامج الطلاب", `${done} حساب${withFee ? " مع الرسوم" : ""}`); progReviewModal();
-      if (fails.length) { toast(`انحفظ ${done}. ` + finFailMsg(fails)); const c = $("#prCh"); if (c) c.textContent = finFailMsg(fails); } else toast(`انحفظ ${done} تغيير`);
-    } catch (x) { handleWriteErr(x); e.target.disabled = false; if (done) toast(`انحفظ ${done} قبل الخطأ`); }
+      if (fails.length) { toast(`انحفظ ${done}. ` + finFailMsg(fails)); msg(`انحفظ ${done} · ` + finFailMsg(fails), "#b42318"); }
+      else { toast(`انحفظ ${done} تغيير`); msg(`✓ انحفظ ${done} تغيير`, "#1a7f37"); }
+    } catch (x) {
+      console.error(x); e.target.disabled = false;
+      const why = x && x.message === "timeout" ? "ما وصل الحفظ للخادم خلال 30 ثانية (تأكد من الإنترنت)" : x && x.code === "permission-denied" ? "ما عندك صلاحية على الحسابات المالية" : String((x && (x.code || x.message)) || x).slice(0, 120);
+      msg(`ما انحفظ: ${why}` + (done ? ` (انحفظ ${done} قبل الخطأ)` : ""), "#b42318"); toast("ما انحفظ: " + why);
+    }
   };
+
 }
 function finSettings0(el){ ensureFin();
   const progs = S.finSet.programs || [], canPay = ["admin", "academic"].includes(S.adminRole);
