@@ -7156,16 +7156,17 @@ function openCourse(id){ ensureSec();
 
 /* ---------- audit log tab ---------- */
 function adminLogs(el){
-  S.logLimit = S.logLimit || 100;
+  if (S.logLimit === undefined || ![10, 50, 100, 0].includes(S.logLimit)) S.logLimit = 10;   // 0 = the whole log
   if (!S.unsubLogs) {
-    S.unsubLogs = onSnapshot(query(collection(db, "logs"), orderBy("at", "desc"), limit(S.logLimit)), snap => {
-      S.logs = snap.docs.map(d => d.data()); S.logsFull = snap.size < S.logLimit; if (S.view === "admin" && S.aTab === "logs" && !busyEditing()) render();
+    const q = S.logLimit ? query(collection(db, "logs"), orderBy("at", "desc"), limit(S.logLimit)) : query(collection(db, "logs"), orderBy("at", "desc"));
+    S.unsubLogs = onSnapshot(q, snap => {
+      S.logs = snap.docs.map(d => d.data()); S.logsFull = !S.logLimit || snap.size < S.logLimit; if (S.view === "admin" && S.aTab === "logs" && !busyEditing()) render();
     }, e => { console.error(e); toast("تعذّر تحميل السجل، تأكد من تحديث قواعد Firebase"); });
   }
   const fmtAt = t => { try { return t.toDate().toLocaleString("ar-SA-u-ca-gregory-nu-latn", {timeZone: TZ, dateStyle: "medium", timeStyle: "short"}); } catch { return "…"; } };
   el.innerHTML = `<div class="card"><h2>سجل العمليات</h2>
-    <p class="muted" style="margin-top:0">كل العمليات محفوظة: مين سوّاها، ووش، ومتى. السجل ما ينحذف ولا ينعدّل. يعرض هنا آخر ${S.logLimit} عملية، وتقدر تعرض الأقدم أو تنزّل السجل كامل.</p>
-    <div class="row"><select id="lr" style="width:auto"><option value="">الكل</option><option value="staff">الإدارات والمدربين</option><option value="student">دخول المتدربين</option></select><input type="text" id="lq" class="grow" placeholder="ابحث باسم أو عملية أو مقرر أو رقم متدرب"><button class="btn sm" id="lAll">تنزيل السجل كامل Excel</button></div></div>
+    <p class="muted" style="margin-top:0">كل العمليات محفوظة: مين سوّاها، ووش، ومتى. السجل ما ينحذف ولا ينعدّل.</p>
+    <div class="row"><select id="lN" style="width:auto" title="كم سجل يظهر">${[[10, "آخر 10"], [50, "آخر 50"], [100, "آخر 100"], [0, "السجل كامل"]].map(([v, t]) => `<option value="${v}" ${S.logLimit === v ? "selected" : ""}>${t}</option>`).join("")}</select><select id="lr" style="width:auto"><option value="">الكل</option><option value="staff">الإدارات والمدربين</option><option value="student">دخول المتدربين</option></select><input type="text" id="lq" class="grow" placeholder="ابحث باسم أو عملية أو مقرر أو رقم متدرب"><button class="btn sm" id="lAll">تنزيل السجل كامل Excel</button></div></div>
     <div class="tbl"><table><thead><tr><th>الوقت</th><th class="nm">مين</th><th class="nm">العملية</th><th class="nm">التفاصيل</th></tr></thead><tbody id="lbody"></tbody></table></div>`;
   const draw = q => {
     q = norm(q || "");
@@ -7174,8 +7175,7 @@ function adminLogs(el){
     $("#lbody").innerHTML = rows.map(l => `<tr><td>${esc(fmtAt(l.at))}</td><td class="nm">${esc(l.who)}</td><td class="nm">${esc(l.action)}</td><td class="nm" style="white-space:normal">${esc(l.details)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">ما فيه عمليات بعد</td></tr>`;
   };
   draw(""); $("#lq").oninput = e => draw(e.target.value); $("#lr").onchange = () => draw($("#lq").value);
-  if (!S.logsFull && (S.logs || []).length >= S.logLimit) el.insertAdjacentHTML("beforeend", `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" id="lMore">عرض ${200} عملية أقدم</button></div>`);
-  if ($("#lMore")) $("#lMore").onclick = () => { S.logLimit += 200; if (S.unsubLogs) { S.unsubLogs(); S.unsubLogs = null; } render(); };
+  $("#lN").onchange = e => { S.logLimit = Number(e.target.value); if (S.unsubLogs) { S.unsubLogs(); S.unsubLogs = null; } if (!S.logLimit) toast("جاري تحميل السجل كامل…"); render(); };
   $("#lAll").onclick = async e => {
     e.target.disabled = true; toast("جاري تجهيز السجل…");
     try {
