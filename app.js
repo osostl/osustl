@@ -4556,14 +4556,14 @@ function renderAdmin(app){
     if (S.aTab.startsWith("dr_")) { S.drSec = S.aTab.slice(3); drDeptTab($("#ab"), S.adminRole); return; }
     ({corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
   }
-  const tabs = [["dash","لوحة اليوم"],["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","مهام الجهة الرقابية" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل"]] : [])];
+  const tabs = [["dash","لوحة اليوم"],["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","مهام الجهة الرقابية" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل"]] : [])];
   if (!tabs.some(([k]) => k === S.aTab)) S.aTab = "dash";
   const waiting = Object.values(S.grades).filter(x => x.status === "submitted").length;
   app.innerHTML = `${backupNag()}${quotaNag()}${absNag()}${S.sys && S.sys.maintenance ? `<div class="notice err">وضع الصيانة شغّال: الموقع مقفل على الكل ما عدا الإدارة. تطفيه من تبويب "النظام".</div>` : ""}${tabMenu(tabs.map(([k, v]) => [k, `${v}${k === "grades" && waiting ? ` (${waiting})` : ""}${k === "follow" && S.allAtt && ["academic", "admin"].includes(S.adminRole) ? (n => n ? ` (${n})` : "")(absAlerts().alerts.filter(alertWaiting).length) : ""}${k === "excuses" && (S.excuses || []).filter(x => x.status === "pending").length ? ` (${S.excuses.filter(x => x.status === "pending").length})` : ""}`]), S.aTab, "at")}<div id="ab"></div>`;
   app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
   if ($("#nagAbs")) $("#nagAbs").onclick = () => { S.aTab = "follow"; render(); };
   if ($("#nagBk")) $("#nagBk").onclick = async e => { e.target.disabled = true; try { await backupAll(); toast("نزلت النسخة الاحتياطية"); render(); } catch (x) { console.error(x); toast("تعذّر أخذ النسخة"); e.target.disabled = false; } };
-  ({dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
+  ({dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
 }
 
 function adminDash(el){
@@ -6832,6 +6832,64 @@ async function studentCard(el){
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     } catch (e) { if (e && e.name === "AbortError") return; toast("ما قدرنا نحفظ الصورة. صوّر الشاشة بدالها"); }
   };
+}
+
+/* ---------- absence records across all courses: find an absence and turn it into present, late or excused,
+   or delete a lecture's whole attendance (a lecture that did not happen). Read once per search, not live (Firebase reads). ---------- */
+function adminAbsRecords(el){
+  const F = S._ar = S._ar || {from: addDaysISO(today(), -7), to: today(), g: "", q: "", docs: null, busy: false};
+  const groups = Object.values(S.groups || {}).sort((a, b) => String(a.course || "").localeCompare(String(b.course || ""), "ar"));
+  const gl = g => `${g.course || g.id}${g.section ? " · " + g.section : ""} · ${tName(g.trainerId)}`;
+  const rows = [];
+  (F.docs || []).forEach(d => { const g = S.groups[d.groupId]; if (!g || (F.g && d.groupId !== F.g)) return;
+    (g.students || []).forEach(st => { const r = (d.rec || {})[st.id];
+      if (r && r.st && r.st !== "a") return;
+      if (F.q && !norm(`${st.name} ${st.sid || ""}`).includes(norm(F.q))) return;
+      rows.push({d, g, st, none: !r || !r.st}); }); });
+  const byDoc = {}; rows.forEach(x => { const k = x.d.groupId + "_" + x.d.date; (byDoc[k] = byDoc[k] || []).push(x); });
+  const keys = Object.keys(byDoc).sort((a, b) => byDoc[b][0].d.date.localeCompare(byDoc[a][0].d.date) || a.localeCompare(b));
+  el.innerHTML = `<div class="card"><h2>سجلات الغياب</h2>
+    <p class="muted" style="margin-top:0">كل غياب مسجّل في الفترة اللي تختارها. لو الطالب ما كان غايب، حوّله حاضر أو متأخر أو مستأذن. ولو المحاضرة ما صارت أصلاً، احذف تحضيرها كامل. كل تعديل ينسجل في سجل العمليات.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <label class="f" style="width:160px">من<input type="date" id="arF" value="${esc(F.from)}" max="${today()}"></label>
+      <label class="f" style="width:160px">إلى<input type="date" id="arT" value="${esc(F.to)}" max="${today()}"></label>
+      <label class="f grow" style="min-width:220px">المقرر<select id="arG"><option value="">كل المقررات</option>${groups.map(g => `<option value="${esc(g.id)}" ${F.g === g.id ? "selected" : ""}>${esc(gl(g))}</option>`).join("")}</select></label>
+      <label class="f" style="width:200px">الطالب<input type="text" id="arQ" value="${esc(F.q)}" placeholder="الاسم أو الرقم"></label>
+      <button class="btn pri" id="arGo">${F.busy ? "جاري البحث…" : "عرض"}</button></div></div>
+  ${F.docs === null ? `<div class="card empty">اختر الفترة واضغط «عرض».</div>` : !keys.length ? `<div class="card empty">ما فيه غياب في هذي الفترة ✓</div>` :
+    `<p class="muted" style="margin:6px 4px">${rows.length} غياب في ${keys.length} محاضرة</p>` + keys.map(k => { const L = byDoc[k], d = L[0].d, g = L[0].g, hol = isHoliday(d.date);
+      return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><div><b>${esc(gl(g))}</b><div class="muted">${esc(fmtDate(d.date))}${hol ? ` · <span class="pill">إجازة: ${esc(hol.label || "")}</span>` : ""}</div></div>
+        <button class="btn sm danger" data-ardel="${esc(k)}">🗑 حذف تحضير المحاضرة كامل</button></div>
+        <div class="list" style="margin-top:8px">${L.map(x => `<div class="item" style="flex-wrap:wrap;gap:6px"><span class="grow">${esc(x.st.name)} <span class="muted">${esc(x.st.sid || "")}</span> <span class="pill a">${x.none ? "ما تحضّر" : "غائب"}</span></span>
+          ${[["p", "حاضر"], ["l", "متأخر"], ["e", "مستأذن"]].map(([v, t]) => `<button class="btn sm" data-arset="${esc(k)}" data-arsid="${esc(x.st.id)}" data-arv="${v}">${t}</button>`).join("")}</div>`).join("")}</div></div>`; }).join("")}`;
+  const read = () => { F.from = $("#arF").value; F.to = $("#arT").value; F.g = $("#arG").value; F.q = $("#arQ").value.trim(); };
+  $("#arG").onchange = () => { read(); if (F.docs) adminAbsRecords(el); };
+  $("#arQ").oninput = () => { read(); clearTimeout(S._arT); S._arT = setTimeout(() => { if (F.docs) { adminAbsRecords(el); const q = $("#arQ"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } }, 400); };
+  $("#arGo").onclick = async () => { read();
+    if (!F.from || !F.to || F.from > F.to) return toast("اختر فترة صحيحة");
+    if ((new Date(F.to) - new Date(F.from)) / 864e5 > 62) return toast("أقصى فترة شهرين، عشان القراءات");
+    F.busy = true; adminAbsRecords(el);
+    try { const snap = await getDocs(query(collection(db, "att"), where("date", ">=", F.from), where("date", "<=", F.to))); F.docs = snap.docs.map(x => ({...x.data(), _id: x.id})); }
+    catch (x) { console.error(x); toast("تعذّر جلب التحضير"); }
+    F.busy = false; adminAbsRecords(el); };
+  el.querySelectorAll("[data-arset]").forEach(b => b.onclick = async () => {
+    const d = F.docs.find(x => x.groupId + "_" + x.date === b.dataset.arset), sid = b.dataset.arsid, v = b.dataset.arv; if (!d) return;
+    const g = S.groups[d.groupId], st = (g.students || []).find(x => x.id === sid) || {};
+    b.disabled = true;
+    try {
+      await setDoc(ref("att/" + d._id), {rec: {[sid]: {st: v}}, updatedAt: new Date().toISOString(), editedBy: S.adminRole}, {merge: true});
+      d.rec = {...(d.rec || {}), [sid]: {...((d.rec || {})[sid] || {}), st: v}};
+      notify("att", d._id, 20000); logAction("تعديل غياب", `${st.name || sid} · ${g.course || ""} · ${d.date} · ${STATUS[v]}`);
+      toast(`صار ${STATUS[v]}`); adminAbsRecords(el);
+    } catch (x) { handleWriteErr(x); b.disabled = false; }
+  });
+  el.querySelectorAll("[data-ardel]").forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟ ينحذف تحضير كل الطلاب في هذي المحاضرة"; return; }
+    const d = F.docs.find(x => x.groupId + "_" + x.date === b.dataset.ardel); if (!d) return; const g = S.groups[d.groupId] || {};
+    b.disabled = true;
+    try { await deleteDoc(ref("att/" + d._id)); F.docs = F.docs.filter(x => x !== d); logAction("حذف تحضير محاضرة", `${g.course || d.groupId} · ${d.date}`); toast("انحذف تحضير المحاضرة"); adminAbsRecords(el); }
+    catch (x) { handleWriteErr(x); b.disabled = false; }
+  });
 }
 
 /* ---------- attendance correction by academic affairs (no lock applies to them) ---------- */
