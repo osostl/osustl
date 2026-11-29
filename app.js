@@ -141,17 +141,23 @@ const IDLE_MS = 60 * 60e3; let _lastAct = Date.now();
 ["pointerdown", "keydown", "touchstart", "wheel"].forEach(ev => addEventListener(ev, () => { _lastAct = Date.now(); }, {passive: true, capture: true}));
 setInterval(() => {
   if (["admin", "student"].includes(S.view) && S.authUser && !S.room && !S._idleLocked && Date.now() - _lastAct > IDLE_MS) idleLock();
+  if (S.authUser && !S._idleLocked && ["admin", "trainer"].includes(S.role)) openMark(S.authUser.uid);
 }, 60000);
+/* every new opening of the portal by staff (a new tab, a new device, a browser that restored an old session) asks for the code once.
+   The mark lives in this tab only and goes stale after 20 minutes closed, so a restored tab asks again. */
+const OPEN_STALE = 20 * 60e3;
+const openMark = uid => { try { sessionStorage.setItem("asasOpen", JSON.stringify({u: uid, t: Date.now()})); } catch {} };
+const openOK = uid => { try { const m = JSON.parse(sessionStorage.getItem("asasOpen") || "null"); return !!m && m.u === uid && Date.now() - (Number(m.t) || 0) < OPEN_STALE; } catch { return false; } };
 /* after an hour without activity (staff and trainees) the screen locks instead of signing out: the portal stays connected underneath,
    so unlocking does not read the whole institute again (Firebase's daily read limit). The same code unlocks it;
    five wrong tries, or «خروج», sign out. A reload while locked stays locked. */
-function idleLock(){
+function idleLock(kind){
   if (S._idleLocked || !S.authUser) return;
   S._idleLocked = true; let tries = 0; try { sessionStorage.setItem("idleLocked", "1"); } catch {}
   const bg = document.createElement("div"); bg.id = "idleLock";
   bg.setAttribute("style", "position:fixed;inset:0;z-index:2147483000;background:var(--bg,#0f2a22);display:flex;align-items:center;justify-content:center;padding:16px");
-  bg.innerHTML = `<form class="card" id="ilF" style="max-width:360px;width:100%;text-align:center"><div style="font-size:40px">🔒</div><h2 style="margin:6px 0">الشاشة مقفلة</h2>
-    <p class="muted" style="margin:0 0 10px">قفلت تلقائياً بعد ساعة بدون نشاط. اكتب ${S.role === "admin" ? "رمز " + esc(ROLES[S.adminRole] || "حسابك") : "رمز دخولك"} لتكمل.</p>
+  bg.innerHTML = `<form class="card" id="ilF" style="max-width:360px;width:100%;text-align:center"><div style="font-size:40px">🔒</div><h2 style="margin:6px 0">${kind === "open" ? "تأكيد الدخول" : "الشاشة مقفلة"}</h2>
+    <p class="muted" style="margin:0 0 10px">${kind === "open" ? "للأمان، كل فتح جديد للبوابة يحتاج الرمز." : "قفلت تلقائياً بعد ساعة بدون نشاط."} اكتب ${S.role === "admin" ? "رمز " + esc(ROLES[S.adminRole] || "حسابك") : "رمز دخولك"} لتكمل.</p>
     <input type="password" id="ilC" inputmode="numeric" autocomplete="current-password" required style="width:100%;text-align:center" placeholder="الرمز">
     <p class="muted" id="ilE" style="margin:6px 0 0;min-height:1.2em"></p>
     <div class="row" style="gap:8px;justify-content:center;margin-top:8px"><button class="btn pri" type="submit" id="ilGo">فتح</button><button class="btn" type="button" id="ilOut">خروج</button></div></form>`;
@@ -162,7 +168,8 @@ function idleLock(){
     $("#ilGo").disabled = true; $("#ilE").textContent = "";
     try {
       await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(auth.currentUser.email, code));
-      S._idleLocked = false; _lastAct = Date.now(); try { sessionStorage.removeItem("idleLocked"); } catch {}
+      S._idleLocked = false; _lastAct = Date.now(); try { sessionStorage.removeItem("idleLocked"); } catch {} openMark(auth.currentUser.uid);
+      if (kind === "open") logAction("تأكيد دخول بالرمز", "فتح جديد للبوابة");
       bg.remove(); $("#app").removeAttribute("aria-hidden");
     } catch (err) {
       tries++; $("#ilC").value = "";
@@ -182,7 +189,7 @@ try { if (sessionStorage.getItem("lockOut")) { sessionStorage.removeItem("lockOu
 try { if (sessionStorage.getItem("idleOut")) { sessionStorage.removeItem("idleOut"); setTimeout(() => toast("طلعت من البوابة بعد 5 محاولات خاطئة لفتح القفل"), 1500); } } catch {}
 /* sign out and wipe the cached copy, so nothing stays on a shared computer */
 async function logout(){
-  try { sessionStorage.removeItem("idleLocked"); } catch {}
+  try { sessionStorage.removeItem("idleLocked"); sessionStorage.removeItem("asasOpen"); } catch {}
   try { await signOut(auth); } catch {}
   try { await terminate(db); await clearIndexedDbPersistence(db); } catch {}
   location.reload();
@@ -456,6 +463,7 @@ function askCode(title){
 }
 async function reauthAdmin(){
   const c = await askCode("للأمان، اكتب رمزك مرة ثانية"); if (!c) return false;
+  S._freshLogin = true;
   try { await signInWithEmailAndPassword(auth, ROLE_EMAIL.admin, c); return true; } catch { toast("الرمز غير صحيح"); return false; }
 }
 async function staffSec(body){
@@ -475,7 +483,7 @@ function showCode(role, code, self){
 }
 /* after the general administration's own code changes, sign straight back in with it */
 async function reloginAdmin(code){
-  S._selfRotate = true;
+  S._selfRotate = true; S._freshLogin = true;
   await new Promise(r => setTimeout(r, 1500));
   try { await signInWithEmailAndPassword(auth, ROLE_EMAIL.admin, code); } catch (e) { console.error(e); }
   setTimeout(() => { S._selfRotate = false; }, 4000);
@@ -735,9 +743,14 @@ if (!configured) {
     startData();
     setTimeout(() => { if (typeof Notification !== "undefined" && Notification.permission === "granted") enablePush(true); }, 2500);
     getDoc(ref("sigs/finance")).then(x => { S.sigs.finance = x.exists() ? x.data().img || "" : ""; }).catch(() => {});
-    S._loginLog = S.role !== "student";
+    S._loginLog = S.role !== "student" || !!S._freshLogin;   // trainees: logged when they type their code, not on every visit
     render();
     if (["admin", "student"].includes(S.role)) { try { if (sessionStorage.getItem("idleLocked")) idleLock(); } catch {} }
+    if (["admin", "trainer"].includes(S.role)) {
+      if (S._freshLogin) openMark(user.uid);
+      else if (!openOK(user.uid) && !S._idleLocked) idleLock("open");
+    }
+    S._freshLogin = false;
   });
 }
 
@@ -838,7 +851,9 @@ function stopAll(){ S.subs.forEach(u => u()); S.subs = []; S.courses = null; S._
 
 function afterData(){
   if (S._finModal && $("#modal").classList.contains("on") && S._finDraw && !busyEditing()) S._finDraw();
-  if (S._loginLog && S.loaded.trainers) { S._loginLog = false; logAction("تسجيل دخول", ""); }
+  if (S._loginLog && S.role === "student" && S.myStudent && S.authUser) { S._loginLog = false;
+    addDoc(collection(db, "logs"), {at: serverTimestamp(), uid: S.authUser.uid, role: "student", who: `متدرب: ${String((S.myStudent || {}).name || "").slice(0, 80)} · ${S.myNum}`, action: "دخول متدرب", details: devDesc()}).catch(() => {}); }
+  else if (S._loginLog && S.role !== "student" && S.loaded.trainers) { S._loginLog = false; logAction("تسجيل دخول", devDesc()); }
   if (S.role === "admin" && !MAILONLY()) syncTrainerNumbers();
   if (SEES_FIN()) syncFinClear();
   if (S.role === "admin" && !RO() && !FIN() && !MAILONLY()) { syncPublicStats(); syncIdCards(); }
@@ -857,6 +872,13 @@ function busyEditing(){
 
 /* ---------- audit log ---------- */
 const _logT = {};
+/* the device a sign-in came from, for the audit log: phone or computer, system and browser */
+function devDesc(){
+  const u = navigator.userAgent || "";
+  const os = /iPhone|iPad/.test(u) ? "iPhone/iPad" : /Android/.test(u) ? "Android" : /Windows/.test(u) ? "Windows" : /Mac OS/.test(u) ? "Mac" : /Linux/.test(u) ? "Linux" : "جهاز آخر";
+  const br = /Edg\//.test(u) ? "Edge" : /SamsungBrowser/.test(u) ? "Samsung" : /Brave/.test(u) ? "Brave" : /CriOS|Chrome\//.test(u) ? "Chrome" : /FxiOS|Firefox/.test(u) ? "Firefox" : /Safari/.test(u) ? "Safari" : "متصفح آخر";
+  return `${/Mobi|Android|iPhone/.test(u) ? "جوال" : "كمبيوتر"} · ${os} · ${br}`;
+}
 function whoAmI(){
   if (S.role === "admin") return ROLES[S.adminRole] || "الإدارة";
   if (S.role === "trainer") { const t = S.trainers[S.me]; return t ? trainerTitle(t) : "مدرب"; }
@@ -2630,9 +2652,9 @@ function loginCard(title, fields, onSubmit){
     <p class="muted" style="margin:10px 0 0;font-size:12.5px">بالدخول، أنت توافق على ${policyLink()}.</p></div>`;
 }
 async function doLogin(fn, back){
-  $("#lb").disabled = true;
+  $("#lb").disabled = true; S._freshLogin = true;
   try { await fn(); }
-  catch (err) { S.view = back; render(); $("#lerr").innerHTML = `<div class="notice err">${esc(err.userMsg || loginErr(err))}</div>`; }
+  catch (err) { S._freshLogin = false; S.view = back; render(); $("#lerr").innerHTML = `<div class="notice err">${esc(err.userMsg || loginErr(err))}</div>`; }
 }
 function renderTrainerLogin(app){
   app.innerHTML = loginCard("دخول المدربين", `
@@ -7143,14 +7165,15 @@ function adminLogs(el){
   const fmtAt = t => { try { return t.toDate().toLocaleString("ar-SA-u-ca-gregory-nu-latn", {timeZone: TZ, dateStyle: "medium", timeStyle: "short"}); } catch { return "…"; } };
   el.innerHTML = `<div class="card"><h2>سجل العمليات</h2>
     <p class="muted" style="margin-top:0">كل العمليات محفوظة: مين سوّاها، ووش، ومتى. السجل ما ينحذف ولا ينعدّل. يعرض هنا آخر ${S.logLimit} عملية، وتقدر تعرض الأقدم أو تنزّل السجل كامل.</p>
-    <div class="row"><input type="text" id="lq" class="grow" placeholder="ابحث باسم أو عملية أو مقرر"><button class="btn sm" id="lAll">تنزيل السجل كامل Excel</button></div></div>
+    <div class="row"><select id="lr" style="width:auto"><option value="">الكل</option><option value="staff">الإدارات والمدربين</option><option value="student">دخول المتدربين</option></select><input type="text" id="lq" class="grow" placeholder="ابحث باسم أو عملية أو مقرر أو رقم متدرب"><button class="btn sm" id="lAll">تنزيل السجل كامل Excel</button></div></div>
     <div class="tbl"><table><thead><tr><th>الوقت</th><th class="nm">مين</th><th class="nm">العملية</th><th class="nm">التفاصيل</th></tr></thead><tbody id="lbody"></tbody></table></div>`;
   const draw = q => {
     q = norm(q || "");
-    const rows = S.logs.filter(l => !q || norm(`${l.who} ${l.action} ${l.details}`).includes(q));
+    const r = ($("#lr") || {}).value || "";
+    const rows = S.logs.filter(l => (!r || (r === "student" ? l.role === "student" : l.role !== "student")) && (!q || norm(`${l.who} ${l.action} ${l.details}`).includes(q)));
     $("#lbody").innerHTML = rows.map(l => `<tr><td>${esc(fmtAt(l.at))}</td><td class="nm">${esc(l.who)}</td><td class="nm">${esc(l.action)}</td><td class="nm" style="white-space:normal">${esc(l.details)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">ما فيه عمليات بعد</td></tr>`;
   };
-  draw(""); $("#lq").oninput = e => draw(e.target.value);
+  draw(""); $("#lq").oninput = e => draw(e.target.value); $("#lr").onchange = () => draw($("#lq").value);
   if (!S.logsFull && (S.logs || []).length >= S.logLimit) el.insertAdjacentHTML("beforeend", `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" id="lMore">عرض ${200} عملية أقدم</button></div>`);
   if ($("#lMore")) $("#lMore").onclick = () => { S.logLimit += 200; if (S.unsubLogs) { S.unsubLogs(); S.unsubLogs = null; } render(); };
   $("#lAll").onclick = async e => {
