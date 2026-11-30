@@ -50,6 +50,10 @@ function toast(msg, long){ const t = $("#toast"); t.textContent = msg; t.classLi
 /* ---------- firebase ---------- */
 const configured = firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).includes("PASTE");
 let app, auth, db;
+/* the test copy (test.osustl.com) runs on its own Firebase project: a ribbon on every page says so */
+const IS_TEST = configured && firebaseConfig.projectId !== "osostl-attendance";
+if (IS_TEST) { const rib = () => document.body.insertAdjacentHTML("afterbegin", `<div style="position:sticky;top:0;z-index:9999;background:#b42318;color:#fff;text-align:center;font-weight:700;padding:6px 10px;font-size:14px">🧪 نسخة تجريبية · البيانات هنا للتجربة بس وما تأثر على البوابة الحقيقية</div>`); document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", rib) : rib(); }
+if (IS_TEST) try { document.title = "🧪 تجريبي · " + document.title; } catch {}
 if (configured) {
   app = initializeApp(firebaseConfig);
   auth = getAuth(app);
@@ -464,25 +468,26 @@ function askCode(title){
 async function reauthAdmin(){
   const c = await askCode("للأمان، اكتب رمزك مرة ثانية"); if (!c) return false;
   S._freshLogin = true;
-  try { await signInWithEmailAndPassword(auth, ROLE_EMAIL.admin, c); return true; } catch { toast("الرمز غير صحيح"); return false; }
+  try { await signInWithEmailAndPassword(auth, S.authUser && S.staffId ? S.authUser.email : ROLE_EMAIL.admin, c); return true; } catch { toast("الرمز غير صحيح"); return false; }
 }
-async function staffSec(body){
+async function staffSec(body, path){
   const url = ((S.site || {}).pushUrl || "").replace(/\/+$/, ""); if (!url) throw new Error("no service");
-  const call = async () => { const r = await fetch(url + "/staff-security", {method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + await S.authUser.getIdToken(true)}, body: JSON.stringify(body)}); return [r, await r.json().catch(() => ({}))]; };
+  const call = async () => { const r = await fetch(url + (path || "/staff-security"), {method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + await S.authUser.getIdToken(true)}, body: JSON.stringify(body)}); return [r, await r.json().catch(() => ({}))]; };
   let [r, j] = await call();
   if (r.status === 401 && j.error === "reauth") { if (!await reauthAdmin()) throw new Error("cancel"); [r, j] = await call(); }
   if (!r.ok) throw Object.assign(new Error(j.error || "failed"), {detail: j.detail || "", status: r.status});
   return j;
 }
-function showCode(role, code, self){
+function showCode(role, code, self, who){
   const w = document.createElement("div"); w.className = "roomAsk";
-  w.innerHTML = `<div class="card" style="max-width:400px;width:100%;margin:0;text-align:center"><h2>${self ? "رمزك الجديد" : "الرمز الجديد: " + esc(ROLES[role])}</h2><div dir="ltr" style="font-size:30px;font-weight:700;letter-spacing:4px;margin:12px 0">${esc(code)}</div><p class="muted">${self ? "احفظه الحين، ما بيظهر مرة ثانية. الرمز القديم وقف." : "أرسله للموظف بطريقة آمنة (مكالمة أو رسالة مباشرة). ما بيظهر مرة ثانية."}</p><div class="row" style="justify-content:center"><button class="btn pri" id="scC">نسخ</button><button class="btn" id="scX">إغلاق</button></div></div>`;
+  w.innerHTML = `<div class="card" style="max-width:400px;width:100%;margin:0;text-align:center"><h2>${self ? "رمزك الجديد" : "الرمز الجديد: " + esc(who || ROLES[role])}</h2><div dir="ltr" style="font-size:30px;font-weight:700;letter-spacing:4px;margin:12px 0">${esc(code)}</div><p class="muted">${self ? "احفظه الحين، ما بيظهر مرة ثانية. الرمز القديم وقف." : "أرسله للموظف بطريقة آمنة (مكالمة أو رسالة مباشرة). ما بيظهر مرة ثانية."}</p><div class="row" style="justify-content:center"><button class="btn pri" id="scC">نسخ</button><button class="btn" id="scX">إغلاق</button></div></div>`;
   document.body.appendChild(w);
   w.querySelector("#scC").onclick = () => navigator.clipboard.writeText(code).then(() => toast("انتسخ")).catch(() => {});
   w.querySelector("#scX").onclick = () => w.remove();
 }
 /* after the general administration's own code changes, sign straight back in with it */
 async function reloginAdmin(code){
+  if (S.staffId) return;   // signed in with a personal account: the new shared code is only shown
   S._selfRotate = true; S._freshLogin = true;
   await new Promise(r => setTimeout(r, 1500));
   try { await signInWithEmailAndPassword(auth, ROLE_EMAIL.admin, code); } catch (e) { console.error(e); }
@@ -498,7 +503,45 @@ function secCard(){
     <button class="btn danger" id="secAll" style="margin-top:10px;width:100%">طوارئ: إيقاف كل حسابات الإدارات</button>
     <p class="muted" style="margin:6px 0 0">يوقف كل حسابات الإدارات والبريد (الأكاديمية والمالية والجهة الرقابية والقبول وخدمة العملاء والتسويق والموارد البشرية والتقني والإدارية والقانونية)، ويغيّر رمز الإدارة العامة. وبعدين ترجّع كل حساب بـ «تفعيل» و«رمز جديد».</p></div>`;
 }
+/* ---------- personal staff accounts (general administration) ---------- */
+function staffUsersCard(){
+  const L = S._suList, fmt = ms => ms ? new Date(ms).toLocaleString("ar-SA-u-ca-gregory", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}) : "ما دخل للحين";
+  return `<div class="card" id="suCard"><h2>حسابات الموظفين الشخصية</h2>
+    <p class="muted" style="margin-top:0">كل موظف له اسم مستخدم ورمز خاص فيه، وصلاحياته حسب إدارته. سجل العمليات يكتب اسمه، ولو طلع من المعهد توقف حسابه لحاله بدون ما تغيّر رمز الإدارة كلها. يدخل من «دخول الإدارات» ← «حسابي الشخصي».</p>
+    <div class="list">${L === undefined ? `<div class="muted">جاري التحميل…</div>` : L.map(u => `<div class="item" style="flex-wrap:wrap;gap:6px"><div class="grow" style="min-width:180px"><div class="t">${esc(u.name)} <span class="muted" dir="ltr">${esc(u.user)}</span></div><div class="muted">${esc(ROLES[u.role] || u.role)} · آخر دخول: ${esc(fmt(u.lastLogin))}</div></div>
+      <span class="pill ${u.active ? "p" : "a"}">${u.active ? "مفعّل" : "موقوف"}</span>
+      <select data-surole="${esc(u.id)}" style="width:auto;padding:4px 6px">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <button class="btn sm" data-sunew="${esc(u.id)}">رمز جديد</button>${u.id === S.staffId ? "" : u.active ? `<button class="btn sm danger" data-sudis="${esc(u.id)}">إيقاف</button>` : `<button class="btn sm" data-suen="${esc(u.id)}">تفعيل</button><button class="btn sm danger" data-sudel="${esc(u.id)}">حذف</button>`}</div>`).join("") || `<div class="muted">ما فيه حسابات شخصية للحين.</div>`}</div>
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <label class="f grow" style="min-width:160px">اسم الموظف<input type="text" id="suN" maxlength="60" placeholder="مثل: سمر الشمري"></label>
+      <label class="f" style="width:170px">اسم المستخدم (إنجليزي)<input type="text" id="suU" dir="ltr" maxlength="24" placeholder="samar" autocapitalize="none" spellcheck="false"></label>
+      <label class="f" style="width:200px">الإدارة<select id="suR">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+      <button class="btn gold" id="suAdd">+ إنشاء الحساب</button></div></div>`;
+}
+function bindStaffUsers(el){
+  if (!$("#suCard")) return;
+  const load = () => { S._suBusy = true; staffSec({action: "list"}, "/staff-users").then(j => { S._suList = j.users || []; }).catch(e => { console.error(e); S._suList = []; toast(e.status === 404 ? "حدّث worker في Cloudflare لآخر نسخة" : "تعذّر قراءة حسابات الموظفين"); }).finally(() => { S._suBusy = false; if (S.aTab === "system" && !busyEditing()) render(); }); };
+  if (S._suList === undefined && !S._suBusy) load();
+  const reload = () => { S._suList = undefined; load(); };
+  const err = e => e.message === "cancel" ? null : toast("ما تم: " + ({"user exists": "اسم المستخدم مستخدم من قبل", "bad user": "اسم المستخدم لازم يبدأ بحرف إنجليزي، 3 إلى 24 حرف أو رقم", "cannot stop own account": "ما تقدر توقف حسابك وأنت داخل فيه", "not allowed": "الجلسة قديمة، اطلع وادخل من جديد"}[e.message] || e.message));
+  const act = async (b, body, label, after) => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟"; return; } b.disabled = true;
+    try { const j = await staffSec(body, "/staff-users"); const u = (S._suList || []).find(x => x.id === body.id); logAction("حسابات الموظفين: " + label, u ? `${u.name} (${u.user})` : ""); if (after) after(j, u); reload(); } catch (e) { err(e); b.disabled = false; } };
+  el.querySelectorAll("[data-sunew]").forEach(b => b.onclick = () => act(b, {action: "newcode", id: b.dataset.sunew}, "رمز جديد", (j, u) => showCode("", j.code, false, u && u.name)));
+  el.querySelectorAll("[data-sudis]").forEach(b => b.onclick = () => act(b, {action: "disable", id: b.dataset.sudis}, "إيقاف", () => toast("انوقف الحساب وطلع من كل الأجهزة")));
+  el.querySelectorAll("[data-suen]").forEach(b => b.onclick = () => act(b, {action: "enable", id: b.dataset.suen}, "تفعيل", () => toast("انفعّل. يفضّل تعطيه رمز جديد")));
+  el.querySelectorAll("[data-sudel]").forEach(b => b.onclick = () => act(b, {action: "delete", id: b.dataset.sudel}, "حذف", () => toast("انحذف الحساب")));
+  el.querySelectorAll("[data-surole]").forEach(x => x.onchange = async () => { x.disabled = true;
+    try { await staffSec({action: "role", id: x.dataset.surole, role: x.value}, "/staff-users"); const u = (S._suList || []).find(y => y.id === x.dataset.surole); logAction("حسابات الموظفين: نقل إدارة", `${u ? u.name : ""} → ${ROLES[x.value]}`); toast("انتقل. بيطلع من جلسته ويدخل من جديد"); reload(); } catch (e) { err(e); x.disabled = false; } });
+  $("#suAdd").onclick = async e => {
+    const name = $("#suN").value.trim(), user = $("#suU").value.trim().toLowerCase(), role = $("#suR").value;
+    if (!name) return toast("اكتب اسم الموظف"); if (!/^[a-z][a-z0-9._-]{2,23}$/.test(user)) return toast("اسم المستخدم: حروف إنجليزية صغيرة وأرقام، يبدأ بحرف، من 3 إلى 24");
+    e.target.disabled = true;
+    try { const j = await staffSec({action: "create", name, user, role}, "/staff-users"); logAction("حسابات الموظفين: إنشاء", `${name} (${user}) · ${ROLES[role]}`); showCode("", j.code, false, `${name} · اسم المستخدم: ${user}`); reload(); }
+    catch (x) { err(x); e.target.disabled = false; }
+  };
+}
 function bindSecCard(el){
+  bindStaffUsers(el);
   if (!$("#secCard")) return;
   const reload = () => { S._secSt = null; S._secAt = 0; render(); };
   if (!S._secSt && !S._secBusy && Date.now() - (S._secAt || 0) > 60000) {
@@ -511,14 +554,14 @@ function bindSecCard(el){
     try { const j = await staffSec(body); logAction("أمان الحسابات: " + label, ROLES[body.role] || "الكل"); await after(j); reload(); }
     catch (e) { if (e.message !== "cancel") toast("ما تم التنفيذ: " + (e.message === "cannot stop own account" ? "ما تقدر توقف حساب الإدارة العامة" : e.message === "not allowed" ? "الجلسة قديمة، اطلع وادخل من جديد بحساب الإدارة" : e.message === "no service" ? "رابط خدمة الإشعارات غير مضبوط" : e.detail ? e.detail : `حاول مرة ثانية (${e.status || "شبكة"} · ${e.message})`), 1); btn.disabled = false; }
   };
-  el.querySelectorAll("[data-snew]").forEach(b => b.onclick = () => { const r = b.dataset.snew; act(b, {action: "newcode", role: r}, "رمز جديد", async j => { if (r === "admin") { await reloginAdmin(j.code); showCode(r, j.code, true); } else showCode(r, j.code); }); });
+  el.querySelectorAll("[data-snew]").forEach(b => b.onclick = () => { const r = b.dataset.snew; act(b, {action: "newcode", role: r}, "رمز جديد", async j => { if (r === "admin") { await reloginAdmin(j.code); showCode(r, j.code, !S.staffId); } else showCode(r, j.code); }); });
   el.querySelectorAll("[data-sdis]").forEach(b => b.onclick = () => act(b, {action: "disable", role: b.dataset.sdis}, "إيقاف حساب", async () => toast("انوقف الحساب، وطلع كل من كان داخل فيه")));
   el.querySelectorAll("[data-sen]").forEach(b => b.onclick = () => act(b, {action: "enable", role: b.dataset.sen}, "تفعيل حساب", async () => toast("انفعّل الحساب. يفضّل تعطيه رمز جديد")));
   const all = $("#secAll");
   if (all) all.onclick = async () => {
     const typed = prompt("للتأكيد اكتب: إيقاف"); if ((typed || "").trim() !== "إيقاف") return;
     all.disabled = true; all.dataset.sure = 1;
-    act(all, {action: "lockall"}, "إيقاف طوارئ لكل الحسابات", async j => { await reloginAdmin(j.code); showCode("admin", j.code, true); toast("انوقفت كل حسابات الإدارات"); });
+    act(all, {action: "lockall"}, "إيقاف طوارئ لكل الحسابات", async j => { await reloginAdmin(j.code); showCode("admin", j.code, !S.staffId); toast("انوقفت كل حسابات الإدارات والموظفين"); });
   };
 }
 /* ---------- recordings on the classroom server ---------- */
@@ -733,9 +776,25 @@ if (!configured) {
     if (!user) { if (["trainer","admin","student"].includes(S.view)) S.view = "home"; render(); return; }
     const local = (user.email || "").split("@")[0];
     const role = Object.keys(ROLE_EMAIL).find(k => ROLE_EMAIL[k] === user.email);
+    S.staffId = null; S.staffName = "";
+    // a personal staff account: its department comes from staffUsers/{id}, then the session goes on like a department account
+    if (!role && /^u-[a-z0-9]{4,20}$/.test(local) && (user.email || "").endsWith("@" + DOMAIN)) {
+      getDoc(ref("staffUsers/" + local)).then(d => {
+        if (auth.currentUser !== user) return;
+        const x = d.exists() ? d.data() : null;
+        if (!x || x.active === false || x.uid !== user.uid || !ROLES[x.role]) { try { sessionStorage.setItem("lockOut", "1"); } catch {} signOut(auth); return; }
+        S.staffId = local; S.staffName = x.name || ""; S.role = "admin"; S.adminRole = x.role; S.view = "admin"; if (x.role === "auditor") S.aTab = "tasks";
+        authGo(user, local);
+      }).catch(e => { console.error(e); signOut(auth); toast("تعذّر قراءة حسابك"); });
+      return;
+    }
     if (role) { S.role = "admin"; S.adminRole = role; S.view = "admin"; if (role === "auditor") S.aTab = "tasks"; }
     else if (local.startsWith("st-")) { S.role = "student"; S.myNum = local.split(".")[0].slice(3); S.view = "student"; }
     else { S.role = "trainer"; S.view = "trainer"; }
+    authGo(user, local);
+  });
+}
+function authGo(user, local){
     if (S.role !== "admin") {
       const myId = S.role === "student" ? S.myNum : local.split(".")[0];
       getDoc(ref("public/disabled")).then(snap => { if (snap.exists() && (snap.data().list || {})[myId]) { S.disabledMsg = true; signOut(auth); } }).catch(() => {});
@@ -751,11 +810,12 @@ if (!configured) {
       else if (!openOK(user.uid) && !S._idleLocked) idleLock("open");
     }
     S._freshLogin = false;
-  });
 }
 
 function sub(q, fn){ S.subs.push(onSnapshot(q, fn, err => fail(err))); }
 function watchStaffLock(){
+  // a personal account: stopped, deleted or moved to another department → out at once
+  if (S.staffId) { const id = S.staffId, role0 = S.adminRole; S.subs.push(onSnapshot(ref("staffUsers/" + id), snap => { const x = snap.exists() ? snap.data() : null; if (!x || x.active === false || x.role !== role0) { try { sessionStorage.setItem("lockOut", "1"); } catch {} logout(); } }, () => {})); return; }
   S.subs.push(onSnapshot(ref("public/staffLock"), async snap => {
     if (S._selfRotate || !S.authUser) return;
     const t = (snap.exists() && snap.data()[S.adminRole]) || 0; if (!t) return;
@@ -880,7 +940,7 @@ function devDesc(){
   return `${/Mobi|Android|iPhone/.test(u) ? "جوال" : "كمبيوتر"} · ${os} · ${br}`;
 }
 function whoAmI(){
-  if (S.role === "admin") return ROLES[S.adminRole] || "الإدارة";
+  if (S.role === "admin") return (ROLES[S.adminRole] || "الإدارة") + (S.staffName ? " · " + S.staffName : "");
   if (S.role === "trainer") { const t = S.trainers[S.me]; return t ? trainerTitle(t) : "مدرب"; }
   return "";
 }
@@ -2671,7 +2731,27 @@ function renderTrainerLogin(app){
     }, "trainerLogin");
   };
 }
+/* personal staff accounts: built, switched off for now (the Firestore rules for them are not deployed yet) */
+const STAFF_USERS_ON = false;
 function renderAdminLogin(app){
+  if (!STAFF_USERS_ON) return renderAdminLogin0(app);
+  let mine = false; try { mine = localStorage.getItem("staffLoginMode") === "personal"; } catch {}
+  const pick = `<div class="seg" role="group" aria-label="نوع الحساب" style="margin-bottom:8px"><button type="button" class="${mine ? "on" : ""}" data-lm="personal">حسابي الشخصي</button><button type="button" class="${mine ? "" : "on"}" data-lm="dept">حساب الإدارة</button></div>`;
+  app.innerHTML = loginCard("دخول الإدارات والموظفين", mine ? `${pick}
+    <label class="f" for="au">اسم المستخدم<input type="text" id="au" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="مثل khalid"></label>
+    <label class="f" for="ac">الرمز<input type="password" id="ac" inputmode="numeric" autocomplete="current-password" required></label>` : `${pick}
+    <label class="f" for="ar">الصفة<select id="ar">${Object.entries(ROLES).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+    <label class="f" for="ac">الرمز<input type="password" id="ac" inputmode="numeric" required></label>`);
+  app.querySelectorAll("[data-lm]").forEach(b => b.onclick = () => { try { localStorage.setItem("staffLoginMode", b.dataset.lm); } catch {} renderAdminLogin(app); });
+  $("#lf").onsubmit = e => { e.preventDefault(); const code = digits($("#ac").value);
+    if (mine) { const u = $("#au").value.trim().toLowerCase();
+      return doLogin(async () => {
+        const snap = await getDoc(ref("public/staffLogin")), id = snap.exists() && (snap.data().map || {})[u];
+        if (!id) { const er = new Error("no"); er.userMsg = "اسم المستخدم غير موجود. تأكد منه من الإدارة العامة."; throw er; }
+        await setPersistence(auth, browserSessionPersistence).catch(() => {}); return signInWithEmailAndPassword(auth, `${id}@${DOMAIN}`, code); }, "adminLogin"); }
+    const email = ROLE_EMAIL[$("#ar").value]; doLogin(async () => { await setPersistence(auth, browserSessionPersistence).catch(() => {}); return signInWithEmailAndPassword(auth, email, code); }, "adminLogin"); };
+}
+function renderAdminLogin0(app){
   app.innerHTML = loginCard("دخول الشؤون المالية والأكاديمية", `
     <label class="f" for="ar">الصفة<select id="ar">${Object.entries(ROLES).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
     <label class="f" for="ac">الرمز<input type="password" id="ac" inputmode="numeric" required></label>`);
@@ -4556,14 +4636,14 @@ function renderAdmin(app){
     if (S.aTab.startsWith("dr_")) { S.drSec = S.aTab.slice(3); drDeptTab($("#ab"), S.adminRole); return; }
     ({corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
   }
-  const tabs = [["dash","لوحة اليوم"],["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","مهام الجهة الرقابية" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل"]] : [])];
+  const tabs = [["dash","لوحة اليوم"],["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","مهام الجهة الرقابية" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل"]] : [])];
   if (!tabs.some(([k]) => k === S.aTab)) S.aTab = "dash";
   const waiting = Object.values(S.grades).filter(x => x.status === "submitted").length;
   app.innerHTML = `${backupNag()}${quotaNag()}${absNag()}${S.sys && S.sys.maintenance ? `<div class="notice err">وضع الصيانة شغّال: الموقع مقفل على الكل ما عدا الإدارة. تطفيه من تبويب "النظام".</div>` : ""}${tabMenu(tabs.map(([k, v]) => [k, `${v}${k === "grades" && waiting ? ` (${waiting})` : ""}${k === "follow" && S.allAtt && ["academic", "admin"].includes(S.adminRole) ? (n => n ? ` (${n})` : "")(absAlerts().alerts.filter(alertWaiting).length) : ""}${k === "excuses" && (S.excuses || []).filter(x => x.status === "pending").length ? ` (${S.excuses.filter(x => x.status === "pending").length})` : ""}`]), S.aTab, "at")}<div id="ab"></div>`;
   app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
   if ($("#nagAbs")) $("#nagAbs").onclick = () => { S.aTab = "follow"; render(); };
   if ($("#nagBk")) $("#nagBk").onclick = async e => { e.target.disabled = true; try { await backupAll(); toast("نزلت النسخة الاحتياطية"); render(); } catch (x) { console.error(x); toast("تعذّر أخذ النسخة"); e.target.disabled = false; } };
-  ({dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
+  ({dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
 }
 
 function adminDash(el){
@@ -4939,6 +5019,9 @@ function adminStudents0(el){ ensureSec();
     <p class="muted" style="margin-top:0">بطاقة بمقاس البطاقة البنكية، فيها الشعار والاسم والرقم التدريبي وQR. 8 بطاقات في كل صفحة A4، تطبعها وتقصها أو تطبعها على طابعة بطاقات.</p>
     <div class="row"><select id="idSel" class="grow"><option value="all">كل المتدربين (${list.length})</option>${sortedGroups().map(g => `<option value="g:${esc(g.id)}">${esc(g.course)} · ${esc(tName(g.trainerId))} (${(g.memberNums || []).length})</option>`).join("")}</select><button class="btn gold sm" id="idPrint">طباعة البطاقات</button></div>
     <p class="muted">لبطاقة متدرب واحد: زر «الملف» قدام اسمه ثم «طباعة بطاقته».</p></div>
+  ${["admin", "academic"].includes(S.adminRole) ? `<div class="card"><h2>نواقص المستندات</h2>
+    <p class="muted" style="margin-top:0">مين ما عنده في ملفه: الهوية، أو شهادة الثانوي، أو العقد. ترفعها من زر «الملف» قدام اسمه، أو من الحساب المالي.</p>
+    <button class="btn sm gold" id="dmGo">فحص النواقص</button><div id="dmOut" style="margin-top:8px"></div></div>` : ""}
   <div class="card"><h2>بيانات المتدربين</h2>
     <p class="muted" style="margin-top:0">رقم الهوية وتاريخ الميلاد والجنسية وجوال ولي الأمر وغيرها. تعبّيها من زر «الملف» قدام كل متدرب، أو من ملف Excel تحت.</p>
     <button class="btn sm" id="pfX">تنزيل بيانات كل المتدربين Excel</button></div>
@@ -5023,6 +5106,7 @@ function adminStudents0(el){ ensureSec();
   $("#xRun").onclick = () => runExcelImport();
   $("#idPrint").onclick = () => { const v = $("#idSel").value; printIdCards(v === "all" ? list.map(s => s.num) : ((S.groups[v.slice(2)] || {}).memberNums || []).slice().sort()); };
   $("#pfX").onclick = exportProfiles;
+  if ($("#dmGo")) $("#dmGo").onclick = e => { e.target.disabled = true; docsMissing(el).catch(x => { console.error(x); toast("تعذّر الفحص"); }).finally(() => { e.target.disabled = false; }); };
 }
 
 /* Excel dates arrive as serial numbers, Date objects or text; keep YYYY-MM-DD (Gregorian) only */
@@ -5586,7 +5670,7 @@ function adminSystem(el){
     <label class="f" for="vapK">مفتاح Web Push (من Firebase: إعدادات المشروع ← Cloud Messaging ← Web Push certificates)<input type="text" id="vapK" dir="ltr" value="${esc((S.site || {}).vapid || "")}" placeholder="BKx…"></label>
     <label class="f" for="pushU" style="margin-top:8px">رابط خدمة الإشعارات (Cloudflare)<input type="url" id="pushU" dir="ltr" value="${esc((S.site || {}).pushUrl || "")}" placeholder="https://osos-push.….workers.dev"></label>
     <div class="row" style="margin-top:8px"><button class="btn pri sm" id="vapSave">حفظ</button>${(S.site || {}).vapid ? `<button class="btn sm" id="pushTest">إرسال إشعار تجريبي لي</button>` : ""}</div></div>` : ""}
-  ${S.adminRole === "admin" && (S.site || {}).pushUrl ? secCard() : ""}
+  ${S.adminRole === "admin" && (S.site || {}).pushUrl ? secCard() + (STAFF_USERS_ON ? staffUsersCard() : "") : ""}
   ${S.adminRole === "admin" ? `<div class="card"><h2>القاعة الافتراضية</h2>
     <p class="muted" style="margin-top:0">محاضرات عن بُعد داخل البوابة على سيرفر المعهد. لو القاعة ما ردّت أو كان عليها ضغط، المحاضرة تنفتح على رابط Teams حق المقرر.</p>
     <label class="f" for="mtD">عنوان القاعة<input type="text" id="mtD" dir="ltr" value="${esc((S.site || {}).meetDomain || "")}" placeholder="meet.osustl.com"></label>
@@ -6655,7 +6739,7 @@ function adminKpi(el){ ensureFin();
 /* ---------- full trainee profile (kept with the login secrets: administration only) ---------- */
 const NATS = ["سعودي", "غير سعودي"];
 /* ---------- student documents and the printable student file ---------- */
-const DOC_KINDS = ["الهوية الوطنية / الإقامة", "شهادة الثانوي", "السجل الأكاديمي", "صورة شخصية", "أخرى"];
+const DOC_KINDS = ["الهوية الوطنية / الإقامة", "شهادة الثانوي", "السجل الأكاديمي", "صورة شخصية", "العقد", "السند", "أخرى"];
 async function docsApi(body){
   const url = ((S.site || {}).pushUrl || "").replace(/\/+$/, ""); if (!url) throw new Error("no service");
   const r = await fetch(url + "/docs", {method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + await S.authUser.getIdToken()}, body: JSON.stringify(body)});
@@ -6677,20 +6761,27 @@ function stuDocsBind(num){
       catch (x) { console.error(x); b.disabled = false; toast("تعذّر الحذف"); }
     });
   };
+  $("#pfDk").onchange = () => { const w = $("#pfDLw"); if (w) w.style.display = $("#pfDk").value === "أخرى" ? "" : "none"; };
   $("#pfDf").onchange = async e => {
-    const file = e.target.files[0]; e.target.value = ""; if (!file) return;
-    if (file.size > 10 * 1024 ** 2) return toast("الملف أكبر من 10 ميجا");
-    if (!/^(application\/pdf|image\/)/.test(file.type)) return toast("ارفع PDF أو صورة");
-    const kind = $("#pfDk").value, pg = $("#pfDp");
+    const list = [...(e.target.files || [])]; e.target.value = ""; if (!list.length) return;
+    if (list.some(f => f.size > 15 * 1024 ** 2)) return toast("فيه ملف أكبر من 15 ميجا");
+    if (list.some(f => !/^(application\/pdf|image\/)/.test(f.type) && !/\.pdf$/i.test(f.name || ""))) return toast("ارفع PDF أو صور بس");
+    const k0 = $("#pfDk").value, other = (($("#pfDL") || {}).value || "").trim().slice(0, 60), kind = k0 === "أخرى" && other ? other : k0, pg = $("#pfDp");
+    let n = 0;
     try {
-      const t = await docsApi({action: "up", num, size: file.size});
-      await new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open("PUT", t.url); x.upload.onprogress = ev => { if (ev.lengthComputable && pg) pg.textContent = Math.floor(ev.loaded / ev.total * 100) + "%"; }; x.onload = () => x.status < 300 ? ok() : no(new Error("up " + x.status)); x.onerror = () => no(new Error("net")); x.send(file); });
-      const files = (S.stDocs || {})[num] || [];
-      await setDoc(ref("studentDocs/" + num), {files: [...files, {kind, name: file.name.slice(0, 120), type: file.type, size: file.size, rid: t.rid, at: new Date().toISOString(), by: S.adminRole}]}, {merge: true});
-      logAction("رفع مستند متدرب", `${(S.students[num] || {}).name || num} · ${kind}`); if (pg) pg.textContent = "✓ انرفع";
-    } catch (x) { console.error(x); if (pg) pg.textContent = ""; toast("تعذّر رفع الملف"); }
+      for (const file of list) {
+        if (pg) pg.textContent = list.length > 1 ? `${n + 1}/${list.length}…` : "…";
+        const t = await docsApi({action: "up", num, size: file.size});
+        await new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open("PUT", t.url); x.upload.onprogress = ev => { if (ev.lengthComputable && pg) pg.textContent = (list.length > 1 ? `${n + 1}/${list.length} · ` : "") + Math.floor(ev.loaded / ev.total * 100) + "%"; }; x.onload = () => x.status < 300 ? ok() : no(new Error("up " + x.status)); x.onerror = () => no(new Error("net")); x.send(file); });
+        const files = (S.stDocs || {})[num] || [], add = {kind, name: (file.name || "file").slice(0, 120), type: file.type || "application/pdf", size: file.size, rid: t.rid, at: new Date().toISOString(), by: S.adminRole};
+        await setDoc(ref("studentDocs/" + num), {files: [...files, add]}, {merge: true}); S.stDocs[num] = [...files, add]; n++;
+      }
+      logAction("رفع مستند متدرب", `${(S.students[num] || {}).name || num} · ${kind}${n > 1 ? " × " + n : ""}`); if (pg) pg.textContent = n > 1 ? `✓ انرفعت ${n}` : "✓ انرفع";
+    } catch (x) { console.error(x); if (pg) pg.textContent = n ? `انرفع ${n} من ${list.length}` : ""; toast(x && x.code === "not allowed" ? "حسابك ما يقدر يرفع مستندات" : "تعذّر رفع الملف، تأكد إن سيرفر الملفات شغّال"); }
   };
 }
+/* the upload row shared by the trainee profile and the finance account */
+const docUpRow = () => `<div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap;align-items:center"><select id="pfDk" style="width:auto">${DOC_KINDS.map(k => `<option>${k}</option>`).join("")}</select><span id="pfDLw" style="display:none"><input type="text" id="pfDL" maxlength="60" placeholder="اسم المستند" style="width:170px"></span><label class="btn sm pri" for="pfDf" style="cursor:pointer">+ رفع مستند</label><input type="file" id="pfDf" accept=".pdf,image/*" multiple style="display:none"><span class="muted" id="pfDp"></span><span class="muted" style="font-size:12px">PDF أو صور · حتى 15 ميجا للملف · تقدر تختار أكثر من ملف</span></div>`;
 function printStudentFile(num){ ensureFin(); if (needSec(() => printStudentFile(num))) return;
   const st = S.students[num]; if (!st) return;
   const w = openPrint(); if (!w) return;
@@ -6735,13 +6826,17 @@ function openProfile(num){ if (needSec(() => openProfile(num))) return;
     <label class="f" for="pfN">ملاحظات<textarea id="pfN" style="min-height:60px">${esc(p.note || "")}</textarea></label>
     <div class="row"><button class="btn pri" id="pfSave">حفظ</button><button class="btn sm" id="pfCard">طباعة بطاقته</button><button class="btn sm gold" id="pfPrint">طباعة ملف المتدرب</button></div>
     <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
+    <div><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">ملخص المتدرب</h3><button class="btn sm gold" id="pfSumB">عرض الحضور والدرجات${finAccessUI() ? " والمالية" : ""}</button></div>
+      <div id="pfSum" class="muted" style="margin-top:6px">المقررات: ${Object.values(S.groups).filter(g => (g.memberNums || []).includes(num)).map(g => esc(g.course)).join("، ") || "ما فيه"}</div></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
     <div><h3 style="margin:0 0 4px">المستندات</h3><p class="muted" style="margin:0 0 8px">الهوية وشهادة الثانوي والسجل الأكاديمي. تنحفظ على سيرفر المعهد وما يشوفها إلا الإدارة والشؤون الأكاديمية. PDF أو صورة، حتى 10 ميجا.</p>
       <div class="list" id="pfDocs"><div class="muted">جاري التحميل…</div></div>
-      <div class="row" style="margin-top:8px;gap:6px"><select id="pfDk" style="width:auto">${DOC_KINDS.map(k => `<option>${k}</option>`).join("")}</select><label class="btn sm pri" for="pfDf" style="cursor:pointer">+ رفع مستند</label><input type="file" id="pfDf" accept=".pdf,image/*" style="display:none"><span class="muted" id="pfDp"></span></div></div>`;
+      ${docUpRow()}</div>`;
   $("#modal").classList.add("on");
   $("#pfx").onclick = closeModal;
   $("#pfCard").onclick = () => printIdCards([num]);
   $("#pfPrint").onclick = () => printStudentFile(num);
+  $("#pfSumB").onclick = e => { e.target.disabled = true; stuSummary(num).catch(x => { console.error(x); e.target.disabled = false; toast("تعذّر تحميل الملخص"); }); };
   stuDocsBind(num);
   $("#pfSave").onclick = async () => {
     const nid = digits($("#pfNid").value), ph = $("#pfPh").value.trim() ? normPhone($("#pfPh").value) : "", gp = $("#pfG").value.trim() ? normPhone($("#pfG").value) : "";
@@ -6752,6 +6847,40 @@ function openProfile(num){ if (needSec(() => openProfile(num))) return;
     try { await setDoc(ref("studentSecrets/" + num), d, {merge: true}); S.stProf[num] = {...p, ...d}; if (ph) S.stPhones[num] = ph; logAction("ملف متدرب", `${st.name} · ${num}`); toast("انحفظ الملف"); closeModal(); }
     catch (e) { handleWriteErr(e); }
   };
+}
+/* the trainee's whole picture in one place: attendance per course, approved marks, warnings and (for finance access) the account */
+const finAccessUI = () => ["admin", "finance"].includes(S.adminRole);
+async function stuSummary(num){
+  const box = $("#pfSum"); if (!box) return; box.innerHTML = "جاري التحميل…";
+  const [att, rs, ws] = await Promise.all([studentReportData(num), getDocs(query(collection(db, "results"), where("num", "==", num))), getDocs(query(collection(db, "warnings"), where("num", "==", num))).catch(() => null)]);
+  const res = {}; rs.docs.forEach(d => { const r = d.data(); res[r.groupId] = r; });
+  const warns = ws ? ws.docs.map(d => d.data()) : [];
+  let fin = "";
+  if (finAccessUI()) { ensureFin(); const a = (S.finAcc || {})[num];
+    if (a) { const st = accStatus(a, paysOf(num)); fin = `<div class="stats" style="margin-top:8px">${[[SAR(st.net), "الصافي"], [SAR(st.paid), "مدفوع"], [SAR(st.remaining), "المتبقي"], [SAR(st.overdue || 0), "متأخر"]].map(([n, l]) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("")}</div><div class="muted">${esc(PLANS[a.plan] || "")}${st.next ? ` · القسط الجاي ${SAR(st.next.amount)} بتاريخ ${esc(fmtDate(st.next.due))}` : ""} <button class="btn sm" id="pfFin">فتح الحساب المالي</button></div>`; }
+    else fin = `<div class="muted" style="margin-top:8px">ما له حساب مالي.</div>`; }
+  box.classList.remove("muted");
+  box.innerHTML = `<div class="tbl"><table><thead><tr><th class="nm">المقرر</th><th>المدرب/ة</th><th>حضور</th><th>غياب</th><th>عذر</th><th>نسبة الغياب</th><th>الدرجة</th></tr></thead><tbody>
+    ${att.map(({g, st}) => `<tr><td class="nm">${esc(g.course)}</td><td>${esc(tName(g.trainerId))}</td><td>${st.p + st.l}</td><td>${st.a}</td><td>${st.e}</td><td><span class="pill ${st.level ? "a" : "p"}">${st.absPct}%</span></td><td>${res[g.id] ? `<b>${res[g.id].mark}</b> (${letter(res[g.id].mark)})` : `<span class="muted">ما اعتمدت</span>`}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">ما فيه مقررات</td></tr>`}
+    </tbody></table></div>
+    ${warns.length ? `<div class="notice err" style="margin-top:8px">إنذارات الغياب: ${warns.map(w => `${esc(w.levelName || "إنذار")} · ${esc(w.course || "")} · ${esc(w.date || "")}`).join(" | ")}</div>` : ""}${fin}`;
+  if ($("#pfFin")) $("#pfFin").onclick = () => openFinAccount(num);
+}
+/* which trainees are missing a required document (ID, high-school certificate, contract): one read per trainee file, on demand */
+const DOC_REQ = ["الهوية الوطنية / الإقامة", "شهادة الثانوي", "العقد"];
+async function docsMissing(el){
+  const box = el.querySelector("#dmOut"); box.innerHTML = `<p class="muted">جاري الفحص…</p>`;
+  const snap = await getDocs(collection(db, "studentDocs")), have = {};
+  snap.docs.forEach(d => { have[d.id] = new Set(((d.data() || {}).files || []).map(f => f.kind)); });
+  const rows = Object.values(S.students).filter(st => !(S.disabled || {})[st.num]).sort((a, b) => a.num.localeCompare(b.num))
+    .map(st => ({st, miss: DOC_REQ.filter(k => !(have[st.num] || new Set()).has(k))})).filter(x => x.miss.length);
+  const cnt = k => rows.filter(x => x.miss.includes(k)).length;
+  box.innerHTML = `<div class="stats">${DOC_REQ.map(k => `<div class="stat"><div class="n">${cnt(k)}</div><div class="l">بدون ${esc(k.split(" /")[0])}</div></div>`).join("")}<div class="stat"><div class="n">${Object.keys(S.students).length - rows.length}</div><div class="l">ملفه كامل</div></div></div>
+    <div class="row" style="margin:8px 0"><button class="btn sm" id="dmX">تنزيل Excel</button></div>
+    <div class="list">${rows.slice(0, 300).map(x => `<div class="item"><span class="grow">${esc(x.st.name)} <span class="muted">${esc(x.st.num)}</span></span>${x.miss.map(k => `<span class="pill a">${esc(k.split(" /")[0])}</span>`).join(" ")}<button class="btn sm" data-dmo="${esc(x.st.num)}">الملف</button></div>`).join("") || `<div class="card empty">كل الملفات كاملة ✓</div>`}</div>`;
+  box.querySelectorAll("[data-dmo]").forEach(b => b.onclick = () => openProfile(b.dataset.dmo));
+  $("#dmX").onclick = () => excelDownload("نواقص مستندات المتدربين", [{title: "النواقص", rows: [[INST_AR], ["نواقص مستندات المتدربين · " + bothDates(today())], [], ["الرقم الأكاديمي", "الاسم", ...DOC_REQ], ...rows.map(x => [x.st.num, x.st.name, ...DOC_REQ.map(k => x.miss.includes(k) ? "ناقص" : "✓")])], widths: [14, 30, 16, 16, 12]}]);
+  logAction("فحص نواقص المستندات", `${rows.length} متدرب`);
 }
 function exportProfiles(){ if (needSec(() => exportProfiles())) return;
   const rows = Object.values(S.students).sort((a, b) => a.num.localeCompare(b.num)).map(st => { const p = (S.stProf || {})[st.num] || {}; const gs = Object.values(S.groups).filter(g => (g.memberNums || []).includes(st.num)).map(g => g.course).join("، ");
@@ -6832,6 +6961,93 @@ async function studentCard(el){
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     } catch (e) { if (e && e.name === "AbortError") return; toast("ما قدرنا نحفظ الصورة. صوّر الشاشة بدالها"); }
   };
+}
+
+/* ---------- graduates: general administration and academic affairs mark who graduated, then follow where they work.
+   Nothing here reaches trainees or the owner's portal. ---------- */
+const GRAD_ST = {employed: "يعمل", seeking: "يبحث عن عمل", study: "يكمل دراسته", own: "عمل حر / مشروع خاص", unknown: "غير معروف"};
+const GRAD_PILL = {employed: "p", seeking: "a", study: "e", own: "p", unknown: ""};
+function gradsLoad(force){
+  if (S._gradsL && !force) return; S._gradsL = true;
+  getDocs(collection(db, "grads")).then(sn => { S.grads = {}; sn.docs.forEach(d => S.grads[d.id] = {id: d.id, ...d.data()}); if (S.view === "admin" && S.aTab === "grads" && !busyEditing()) render(); })
+    .catch(e => { console.error(e); S._gradsL = false; toast("تعذّر تحميل الخريجين، تأكد من نشر قواعد Firebase"); });
+}
+function gradsTab(el){
+  gradsLoad(); const F = S._gf = S._gf || {prog: "", year: "", st: "", q: ""};
+  const all = Object.values(S.grads || {}), progs = [...new Set(all.map(g => g.program).filter(Boolean))].sort(), years = [...new Set(all.map(g => String(g.gradDate || "").slice(0, 4)).filter(Boolean))].sort().reverse();
+  const L = all.filter(g => (!F.prog || g.program === F.prog) && (!F.year || String(g.gradDate || "").startsWith(F.year)) && (!F.st || (g.status || "unknown") === F.st) && (!F.q || norm(`${g.name} ${g.num} ${g.employer || ""}`).includes(norm(F.q))))
+    .sort((a, b) => String(b.gradDate || "").localeCompare(String(a.gradDate || "")) || String(a.name).localeCompare(String(b.name), "ar"));
+  const known = L.filter(g => (g.status || "unknown") !== "unknown"), work = L.filter(g => ["employed", "own"].includes(g.status));
+  const pct = (a, b) => b ? Math.round(a / b * 100) + "%" : "—";
+  const byProg = progs.map(p => { const x = all.filter(g => g.program === p), k = x.filter(g => (g.status || "unknown") !== "unknown"), w = x.filter(g => ["employed", "own"].includes(g.status)); return {p, n: x.length, k: k.length, w: w.length}; });
+  el.innerHTML = `<div class="card"><h2>الخريجين</h2>
+    <p class="muted" style="margin-top:0">تحدد هنا مين تخرج، وتتابع وين اشتغل. هذا القسم للإدارة العامة والشؤون الأكاديمية بس، وما يظهر للطلاب.</p>
+    <div class="stats">${[[L.length, "خريج"], [work.length, "يعمل"], [pct(work.length, known.length), "نسبة التوظيف (من المعروفين)"], [L.length - known.length, "ما نعرف وضعه"]].map(([n, l]) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("")}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+      <select id="gfP" style="width:auto"><option value="">كل البرامج</option>${progs.map(p => `<option ${F.prog === p ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
+      <select id="gfY" style="width:auto"><option value="">كل السنوات</option>${years.map(y => `<option ${F.year === y ? "selected" : ""}>${y}</option>`).join("")}</select>
+      <select id="gfS" style="width:auto"><option value="">كل الحالات</option>${Object.entries(GRAD_ST).map(([k, v]) => `<option value="${k}" ${F.st === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <input type="text" id="gfQ" class="grow" placeholder="ابحث بالاسم أو الرقم أو جهة العمل" value="${esc(F.q)}">
+      <button class="btn sm gold" id="gAdd">+ تحديد متخرجين</button><button class="btn sm" id="gX">تنزيل Excel</button></div></div>
+  ${byProg.length > 1 ? `<div class="card"><h3 style="margin-top:0">التوظيف حسب البرنامج</h3><div class="tbl"><table><thead><tr><th class="nm">البرنامج</th><th>الخريجين</th><th>نعرف وضعهم</th><th>يعملون</th><th>نسبة التوظيف</th></tr></thead><tbody>${byProg.map(r => `<tr><td class="nm">${esc(r.p)}</td><td>${r.n}</td><td>${r.k}</td><td>${r.w}</td><td><b>${pct(r.w, r.k)}</b></td></tr>`).join("")}</tbody></table></div></div>` : ""}
+  <div class="list">${S.grads === undefined ? `<div class="card empty">جاري التحميل…</div>` : L.map(g => `<div class="item" style="flex-wrap:wrap;gap:6px"><div class="grow"><div class="t">${esc(g.name)} <span class="muted">${esc(g.num)}</span> <span class="pill ${GRAD_PILL[g.status || "unknown"]}">${GRAD_ST[g.status || "unknown"]}</span></div>
+      <div class="muted">${esc(g.program || "")} · تخرج ${esc(g.gradDate || "—")}${g.gpa ? " · المعدل " + esc(g.gpa) : ""}${g.employer ? ` · ${esc(g.title ? g.title + " في " : "")}${esc(g.employer)}` : ""}${g.updatedAt ? ` · آخر تحديث ${esc(String(g.updatedAt).slice(0, 10))}` : ""}</div></div>
+      <button class="btn sm" data-ged="${esc(g.id)}">تعديل</button></div>`).join("") || `<div class="card empty">${all.length ? "ما فيه نتائج" : "ما حددت أي متخرج للحين. اضغط «+ تحديد متخرجين»."}</div>`}</div>`;
+  const up = () => { F.prog = $("#gfP").value; F.year = $("#gfY").value; F.st = $("#gfS").value; F.q = $("#gfQ").value.trim(); };
+  ["#gfP", "#gfY", "#gfS"].forEach(k => $(k).onchange = () => { up(); render(); });
+  $("#gfQ").oninput = () => { up(); clearTimeout(S._gfT); S._gfT = setTimeout(() => { render(); const q = $("#gfQ"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 400); };
+  $("#gAdd").onclick = gradsPickModal;
+  $("#gX").onclick = () => { excelDownload("الخريجين", [{title: "الخريجين", rows: [[INST_AR], ["سجل الخريجين · " + bothDates(today())], [], ["الرقم الأكاديمي", "الاسم", "البرنامج", "تاريخ التخرج", "المعدل", "الحالة", "جهة العمل", "المسمى", "القطاع", "تاريخ بداية العمل", "الجوال", "ملاحظات"], ...L.map(g => [g.num, g.name, g.program || "", g.gradDate || "", g.gpa || "", GRAD_ST[g.status || "unknown"], g.employer || "", g.title || "", g.sector || "", g.workStart || "", g.phone || "", g.note || ""])], widths: [14, 28, 24, 12, 8, 16, 24, 18, 12, 14, 14, 30]}]); logAction("تنزيل سجل الخريجين", `${L.length}`); };
+  el.querySelectorAll("[data-ged]").forEach(b => b.onclick = () => gradEdit(b.dataset.ged));
+}
+/* choose trainees and mark them graduated (program and date for all of them at once) */
+function gradsPickModal(){
+  ensureFin(); const sel = new Set(); let q = "";
+  const progName = num => { const a = (S.finAcc || {})[num], p = a && ((S.finSet || {}).programs || []).find(x => x.id === a.program); return p ? p.name : ""; };
+  const list = Object.values(S.students).filter(st => !(S.grads || {})[st.num]).sort((a, b) => a.num.localeCompare(b.num));
+  S._modalGroup = null; S._finModal = null;
+  const draw = () => {
+    const L = list.filter(st => !q || norm(`${st.name} ${st.num}`).includes(norm(q)));
+    $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">تحديد متخرجين</h2><button class="btn sm" id="gpx">إغلاق</button></div>
+      <p class="muted" style="margin:0">حدد اللي تخرجوا. ما يتغير شي في حساباتهم، ينضافون بس لسجل الخريجين.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="f" style="width:170px">تاريخ التخرج<input type="date" id="gpD" value="${today()}"></label>
+        <label class="f grow">البرنامج (لو فاضي ياخذ برنامجه من المالية)<input type="text" id="gpP" maxlength="80"></label></div>
+      <div class="row"><input type="text" id="gpQ" class="grow" placeholder="ابحث" value="${esc(q)}"><button class="btn sm" id="gpAll">تحديد الظاهرين</button></div>
+      <div class="list" style="max-height:45vh;overflow:auto">${L.slice(0, 400).map(st => `<label class="item" style="cursor:pointer"><input type="checkbox" data-gp="${esc(st.num)}" ${sel.has(st.num) ? "checked" : ""} style="width:18px;height:18px"><span class="grow">${esc(st.name)} <span class="muted">${esc(st.num)} · ${esc(progName(st.num) || "بدون برنامج")}</span></span></label>`).join("") || `<div class="muted">ما فيه طلاب</div>`}</div>
+      <div class="row"><button class="btn pri" id="gpGo">اعتماد المحددين كمتخرجين (${sel.size})</button></div>`;
+    $("#modal").classList.add("on");
+    $("#gpx").onclick = closeModal;
+    $("#gpQ").oninput = e => { q = e.target.value; clearTimeout(S._gpT); S._gpT = setTimeout(() => { draw(); const x = $("#gpQ"); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 300); };
+    $("#gpAll").onclick = () => { L.forEach(st => sel.add(st.num)); draw(); };
+    document.querySelectorAll("[data-gp]").forEach(c => c.onchange = () => { c.checked ? sel.add(c.dataset.gp) : sel.delete(c.dataset.gp); $("#gpGo").textContent = `اعتماد المحددين كمتخرجين (${sel.size})`; });
+    $("#gpGo").onclick = async e => {
+      if (!sel.size) return toast("حدد الطلاب"); const date = $("#gpD").value, prog = $("#gpP").value.trim(); if (!date) return toast("حدد تاريخ التخرج");
+      e.target.disabled = true; const now = new Date().toISOString(), b = writeBatch(db); let n = 0;
+      [...sel].forEach(num => { const st = S.students[num]; if (!st) return; const ph = (S.stPhones || {})[num] || "";
+        const d = {num, name: st.name, program: prog || progName(num), gradDate: date, status: "unknown", phone: ph, createdAt: now, updatedAt: now, by: S.adminRole};
+        b.set(ref("grads/" + num), d); S.grads = S.grads || {}; S.grads[num] = {id: num, ...d}; n++; });
+      try { await b.commit(); logAction("تحديد متخرجين", `${n} متدرب · ${date}`); toast(`انضاف ${n} للخريجين`); closeModal(); render(); }
+      catch (x) { handleWriteErr(x); e.target.disabled = false; }
+    };
+  };
+  draw();
+}
+function gradEdit(id){
+  const g = (S.grads || {})[id]; if (!g) return; S._modalGroup = null; S._finModal = null;
+  $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(g.name)} · ${esc(g.num)}</h2><button class="btn sm" id="gex">إغلاق</button></div>
+    <div class="row"><label class="f grow">البرنامج<input type="text" id="geP" value="${esc(g.program || "")}" maxlength="80"></label><label class="f" style="width:160px">تاريخ التخرج<input type="date" id="geD" value="${esc(g.gradDate || "")}"></label><label class="f" style="width:100px">المعدل<input type="text" id="geG" value="${esc(g.gpa || "")}" maxlength="8"></label></div>
+    <div class="row"><label class="f grow">الحالة<select id="geS">${Object.entries(GRAD_ST).map(([k, v]) => `<option value="${k}" ${(g.status || "unknown") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label><label class="f grow">القطاع<select id="geC">${["", "حكومي", "خاص", "غير ربحي", "عسكري"].map(v => `<option ${g.sector === v ? "selected" : ""} value="${v}">${v || "—"}</option>`).join("")}</select></label></div>
+    <div class="row"><label class="f grow">جهة العمل<input type="text" id="geE" value="${esc(g.employer || "")}" maxlength="100"></label><label class="f grow">المسمى الوظيفي<input type="text" id="geT" value="${esc(g.title || "")}" maxlength="80"></label><label class="f" style="width:160px">بداية العمل<input type="date" id="geW" value="${esc(g.workStart || "")}"></label></div>
+    <div class="row"><label class="f grow">الجوال<input type="tel" id="geH" dir="ltr" value="${esc(g.phone || "")}"></label></div>
+    <label class="f">ملاحظات<textarea id="geN" style="min-height:60px">${esc(g.note || "")}</textarea></label>
+    <div class="row"><button class="btn pri" id="geSave">حفظ</button>${g.phone ? `<a class="btn sm gold" target="_blank" rel="noopener" href="https://wa.me/${esc(normPhone(g.phone))}">واتساب</a>` : ""}<span class="grow"></span><button class="btn sm danger" id="geDel">إزالة من الخريجين</button></div>`;
+  $("#modal").classList.add("on"); $("#gex").onclick = closeModal;
+  $("#geSave").onclick = async () => {
+    const d = {program: $("#geP").value.trim(), gradDate: $("#geD").value, gpa: $("#geG").value.trim(), status: $("#geS").value, sector: $("#geC").value, employer: $("#geE").value.trim(), title: $("#geT").value.trim(), workStart: $("#geW").value, phone: $("#geH").value.trim(), note: $("#geN").value.trim().slice(0, 1000), updatedAt: new Date().toISOString(), by: S.adminRole};
+    try { await setDoc(ref("grads/" + id), d, {merge: true}); S.grads[id] = {...g, ...d}; logAction("تحديث بيانات خريج", `${g.name} · ${GRAD_ST[d.status]}`); toast("انحفظ"); closeModal(); render(); } catch (e) { handleWriteErr(e); }
+  };
+  $("#geDel").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "متأكد؟"; return; }
+    try { await deleteDoc(ref("grads/" + id)); delete S.grads[id]; logAction("إزالة من الخريجين", g.name); toast("انشال من الخريجين"); closeModal(); render(); } catch (x) { handleWriteErr(x); } };
 }
 
 /* ---------- absence records across all courses: find an absence and turn it into present, late or excused,
@@ -7573,7 +7789,7 @@ async function setDisabled(coll, id, on, name){
 }
 
 /* ---------- backup ---------- */
-const ALL_COLLS = ["public", "ann", "trainers", "groups", "students", "secrets", "studentSecrets", "att", "grades", "results", "joins", "excuses", "warnings", "evals", "certs", "idcards", "archives", "logs", "surveys", "fin", "finAccounts", "payments", "salaryPays", "expenses", "commPays", "finClear", "receipts", "courses", "finReqs", "sigs", "signReqs", "signFiles", "waivers", "acReqs", "memos", "live",
+const ALL_COLLS = ["studentDocs", "grads", "public", "ann", "trainers", "groups", "students", "secrets", "studentSecrets", "att", "grades", "results", "joins", "excuses", "warnings", "evals", "certs", "idcards", "archives", "logs", "surveys", "fin", "finAccounts", "payments", "salaryPays", "expenses", "commPays", "finClear", "receipts", "courses", "finReqs", "sigs", "signReqs", "signFiles", "waivers", "acReqs", "memos", "live",
   "exams", "examQs", "examKeys", "examSubs", "msgs", "msgReads", "tasks", "taskFiles", "weekly", "trMsgs", "staffReqs", "staffReqFiles", "camp", "campLab", "labCfg", "studentDocs",
   "hrStaff", "hrAtt", "hrLeaves", "hrNotices", "hrCfg", "hrPayroll", "coffeePub", "coffeeReqs", "tickets", "meetings", "guides", "mailBook"];
 // kept in the backup for the record, but brought back only by the people who wrote them (their own security rules)
@@ -7609,14 +7825,15 @@ const pushApi = async (path, body) => { const url = ((S.site || {}).pushUrl || "
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "failed"), {status: r.status, detail: j.detail || ""}); return j; };
 function autoBkHTML(){
   loadAutoBk(); const L = S.autoBk || [];
-  return `<h3 style="margin-top:18px">النسخ التلقائية</h3><p class="muted" style="margin-top:0">كل <b>جمعة الساعة 9 الصبح</b> تنحفظ نسخة كاملة لحالها على سيرفر القاعة (بدون صور الإيصالات والمرفقات)، وتبقى آخر 8 نسخ. لو فشلت يوصلك إشعار. نزّل نسخة كاملة يدوية (الزر فوق) مرة في الشهر بعد.</p>
-    <div class="list">${L.slice(0, 8).map(b => `<div class="item"><span class="grow">${esc(fmtIso(b.at))} <span class="muted">· ${b.docs || 0} سجل · ${fmtSize(b.size) || Math.max(1, Math.round((b.size || 0) / 1024)) + " ك.ب"}${b.by && b.by !== "auto" ? " · يدوية" : ""}</span></span><button class="btn sm" data-abk="${esc(b.rid)}">تنزيل</button></div>`).join("") || `<div class="empty">للحين ما انعملت نسخة تلقائية.</div>`}</div>
-    <button class="btn sm" id="abkNow" style="margin-top:8px">احفظ نسخة على السيرفر الحين</button>`;
+  return `<h3 style="margin-top:18px">النسخ التلقائية</h3><p class="muted" style="margin-top:0"><b>كل يوم الساعة 10 الصبح</b> (قبل تجديد حصة Firebase اليومية) تنحفظ نسخة كاملة لحالها على سيرفر القاعة (بدون صور الإيصالات والمرفقات)، وتبقى آخر 30 نسخة (شهر كامل). لو فشلت يوصلك إشعار. نزّل نسخة كاملة يدوية (الزر فوق) مرة في الشهر بعد.</p>
+    <div class="list">${L.slice(0, S._bkAll ? 30 : 7).map(b => `<div class="item"><span class="grow">${esc(fmtIso(b.at))} <span class="muted">· ${b.docs || 0} سجل · ${fmtSize(b.size) || Math.max(1, Math.round((b.size || 0) / 1024)) + " ك.ب"}${b.by && b.by !== "auto" ? " · يدوية" : ""}</span></span><button class="btn sm" data-abk="${esc(b.rid)}">تنزيل</button></div>`).join("") || `<div class="empty">للحين ما انعملت نسخة تلقائية.</div>`}</div>
+    <div class="row" style="margin-top:8px">${L.length > 7 ? `<button class="btn sm" id="abkAll">${S._bkAll ? "أحدث 7 بس" : `عرض كل النسخ (${Math.min(30, L.length)})`}</button>` : ""}<button class="btn sm" id="abkNow">احفظ نسخة على السيرفر الحين</button></div>`;
 }
 function bindAutoBk(el){
   el.querySelectorAll("[data-abk]").forEach(b => b.onclick = async () => { b.disabled = true;
     try { const j = await pushApi("/backup", {action: "get", rid: b.dataset.abk}); const a = document.createElement("a"); a.href = j.url; a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
     catch (e) { toast(e.status === 404 ? "حدّث worker في Cloudflare لآخر نسخة" : "تعذّر التنزيل"); } b.disabled = false; });
+  if ($("#abkAll")) $("#abkAll").onclick = () => { S._bkAll = !S._bkAll; render(); };
   if ($("#abkNow")) $("#abkNow").onclick = async e => { e.target.disabled = true; toast("جاري حفظ النسخة… (دقيقة تقريباً)");
     try { await pushApi("/backup", {action: "now"}); loadAutoBk(true); toast("انحفظت النسخة على السيرفر ✓"); logAction("نسخة احتياطية على السيرفر", ""); }
     catch (x) { toast(x.status === 404 ? "حدّث worker في Cloudflare لآخر نسخة" : x.status === 503 ? "مفتاح سيرفر القاعة ناقص في Cloudflare" : "تعذّر الحفظ: " + (x.detail || x.message), 1); e.target.disabled = false; } };
@@ -7648,7 +7865,7 @@ function backupNag(){
   loadAutoBk();
   const lastAuto = ((S.autoBk || [])[0] || {}).at, lastMan = S.usage && S.usage.at;
   const at = lastAuto || lastMan ? new Date([lastAuto, lastMan].filter(Boolean).sort().pop()) : null, days = at ? Math.floor((Date.now() - at) / 864e5) : null;
-  if (at && days < 7) return "";
+  if (at && days < 3) return "";   // the server takes one every day: two missed days means something is wrong
   return `<div class="notice err" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="grow">${at ? `آخر نسخة احتياطية قبل ${days} يوم.` : "ما فيه نسخة احتياطية مسجّلة."} نزّل نسخة الحين واحفظها في مكان آمن.</span><button class="btn sm pri" id="nagBk">تنزيل نسخة احتياطية</button></div>`;
 }
 /* one-time move: receipts and signing files already kept inside Firestore go to the classroom server (300 GB) */
@@ -8131,12 +8348,94 @@ const paysOf = num => (S.pays || []).filter(p => p.num === num);
 function adminFinance(el){ ensureFin();
   let t = S.finTab || "sum";
   const nW = fReqWaiting();
-  const tabs = [["sum", "الملخص"], ...(FIN() ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ["req", "طلبات الطلاب" + (nW ? ` (${nW})` : "")], ["acc", "حسابات الطلاب"], ["pay", "الدفعات"], ["rcpt", "الإيصالات"], ["late", "المتأخرين"], ["exp", "المصروفات"], ["sal", "رواتب المدربين"], ["part", "الشركاء والعمولات"], ["rep", "التقرير الشهري"], ["hrpay", "رواتب الموظفين"], ...(FIN() ? [["corr", "الصادر والوارد" + corrBadge()], ["meet", "الاجتماعات" + meetBadge()], ["tasks", "مهام الجهة الرقابية" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()], ["sign", "طلبات التوقيع"], ["memo", "المراسلات" + memoBadge()], ["mail", "البريد" + mailBadge()]] : []), ...(RO() ? [] : [["set", "الإعدادات"]])];
+  const tabs = [["sum", "الملخص"], ...(FIN() ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ["req", "طلبات الطلاب" + (nW ? ` (${nW})` : "")], ["acc", "حسابات الطلاب"], ["pay", "الدفعات"], ["rcpt", "الإيصالات"], ["late", "المتأخرين"], ...(RO() ? [] : [["remind", "تذكير الأقساط"]]), ["exp", "المصروفات"], ["sal", "رواتب المدربين"], ["part", "الشركاء والعمولات"], ["rep", "التقرير الشهري"], ["hrpay", "رواتب الموظفين"], ...(FIN() ? [["corr", "الصادر والوارد" + corrBadge()], ["meet", "الاجتماعات" + meetBadge()], ["tasks", "مهام الجهة الرقابية" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()], ["sign", "طلبات التوقيع"], ["memo", "المراسلات" + memoBadge()], ["mail", "البريد" + mailBadge()]] : []), ...(RO() ? [] : [["set", "الإعدادات"]])];
   if (RO()) { const keep = ["sum", "acc", "pay", "rcpt", "late", "exp", "sal", "part", "rep", "hrpay"]; for (let i = tabs.length - 1; i >= 0; i--) if (!keep.includes(tabs[i][0])) tabs.splice(i, 1); if (!keep.includes(S.finTab || "sum")) S.finTab = "sum"; t = S.finTab || "sum"; }
   el.innerHTML = `${tabMenu(tabs, t, "ft", "أقسام المالية")}<div id="fb"></div>`;
   el.querySelectorAll("[data-ft]").forEach(b => b.onclick = () => { S.finTab = b.dataset.ft; render(); });
   if (!S.finSet) { $("#fb").innerHTML = `<div class="card"><p class="muted" style="margin:0">جاري التحميل…</p></div>`; return; }
-  ({corr: corrTab, adm: admTab, sum: finSummary, req: finReqTab, acc: finAccounts, pay: finPayments, rcpt: finReceipts, late: finLate, exp: finExpenses, sal: finSalaries, part: finPartners, rep: finReport, sign: signRequests, memo: memosTab, meet: meetingsTab, mail: mailTab, set: finSettings, tasks: tasksTab, hrpay: finHrPay, sreq: staffReqsView})[S.finTab || "sum"]($("#fb"));
+  ({corr: corrTab, adm: admTab, sum: finSummary, req: finReqTab, acc: finAccounts, pay: finPayments, rcpt: finReceipts, late: finLate, remind: finRemindTab, exp: finExpenses, sal: finSalaries, part: finPartners, rep: finReport, sign: signRequests, memo: memosTab, meet: meetingsTab, mail: mailTab, set: finSettings, tasks: tasksTab, hrpay: finHrPay, sreq: staffReqsView})[S.finTab || "sum"]($("#fb"));
+}
+/* ---------- installment reminders: finance switches them on and off. Every morning at 9 the service sends the portal
+   notification and the e-mail, and prepares today's WhatsApp list. WhatsApp goes either by hand from here (one chat every N seconds,
+   the employee presses send) or through the WhatsApp service on the classroom server. ---------- */
+const REM_DEF_UI = {on: true, push: true, email: false, wa: "off", gap: 20, before: 3, overdueDay: "الأحد"};
+const WA_MODE = {off: "مطفي", semi: "نصف تلقائي (من هنا)", bot: "خدمة السيرفر (تلقائي)"};
+const WA_ST = {new: "بالانتظار", opened: "انفتحت", sent: "انرسلت", fail: "ما انرسلت", skip: "تخطيت"};
+const WA_PILL = {new: "", opened: "e", sent: "p", fail: "a", skip: ""};
+function remText(kind, name, amount, due){
+  return kind === "soon" ? `السلام عليكم ${name}،\nتذكير من ${INST_AR}: قسطك القادم ${SAR(amount)} بتاريخ ${due}.\nللاستفسار تواصل مع المالية. شاكرين لك.`
+    : `السلام عليكم ${name}،\nنذكّرك من ${INST_AR} بأن عليك مبلغاً متأخراً قدره ${SAR(amount)}.\nنأمل السداد أو التواصل مع المالية. شاكرين لك.`;
+}
+function finRemindTab(el){
+  const load = () => Promise.all(["fin/remind", "fin/waQueue", "fin/waBot"].map(p => getDoc(ref(p)).then(d => d.exists() ? d.data() : null).catch(() => null)))
+    .then(([r, q, b]) => { S._rem = {r: {...REM_DEF_UI, ...(r || {})}, q, b}; if (S.finTab === "remind" && !busyEditing()) render(); });
+  if (!S._rem) { S._rem = {loading: true}; load(); }
+  if (S._rem.loading) { el.innerHTML = `<div class="card"><p class="muted" style="margin:0">جاري التحميل…</p></div>`; return; }
+  const {r, q, b} = S._rem, items = (q && q.items) || [], lr = r.lastRun;
+  const cnt = k => items.filter(x => x.st === k).length;
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">تذكير الأقساط</h2><button class="btn sm" id="rmR">تحديث</button></div>
+    <p class="muted" style="margin:6px 0 10px">كل يوم الساعة 9 الصبح: يتذكّر اللي قسطهم بعد ${r.before} أيام، والمتأخرين يوم ${esc(r.overdueDay)} من كل أسبوع.${lr ? ` آخر تشغيل ${esc(lr.date || "")}: ${lr.total} طالب · إشعار ${lr.push} · إيميل ${lr.email} · واتساب ${lr.wa}${lr.noPhone ? ` · ${lr.noPhone} بدون جوال` : ""}.` : ""}</p>
+    <label class="row" style="gap:8px;font-weight:700;font-size:16px"><input type="checkbox" id="rmOn" ${r.on ? "checked" : ""} style="width:20px;height:20px"> التذكير شغّال</label>
+    <div class="row" style="gap:14px;flex-wrap:wrap;margin-top:10px;${r.on ? "" : "opacity:.5"}">
+      <label class="row" style="gap:6px"><input type="checkbox" id="rmPush" ${r.push ? "checked" : ""}> إشعار البوابة</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="rmMail" ${r.email ? "checked" : ""}> إيميل (للي عنده إيميل في حسابه المالي)</label></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px;align-items:flex-end;${r.on ? "" : "opacity:.5"}">
+      <label class="f" style="width:220px">الواتساب<select id="rmWa">${Object.entries(WA_MODE).map(([k, v]) => `<option value="${k}" ${r.wa === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="f" style="width:150px">بين رسالة ورسالة (ثانية)<input type="number" id="rmGap" min="20" max="300" value="${r.gap}"></label>
+      <label class="f" style="width:140px">قبل الموعد بكم يوم<input type="number" id="rmB" min="1" max="14" value="${r.before}"></label>
+      <label class="f" style="width:150px">يوم تذكير المتأخرين<select id="rmD">${["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"].map(d => `<option ${r.overdueDay === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
+      <button class="btn pri" id="rmSave">حفظ الإعدادات</button></div>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">أقل فاصل 20 ثانية عشان ما ينحظر رقم الواتساب. الرسالة: «${esc(remText("soon", "فلان", 999, "2026-12-03"))}»</p></div>
+  ${r.wa === "bot" ? `<div class="card"><h3 style="margin-top:0">خدمة الواتساب على السيرفر</h3>${!b ? `<p class="muted" style="margin:0">الخدمة ما اتصلت للحين. ثبّتها على السيرفر بملف <b>wa-bot.sh</b> (دليل التثبيت مع الملفات).</p>`
+      : `<p style="margin:0">الحالة: <b>${esc({open: "متصلة ✓", qr: "تنتظر ربط الرقم", logout: "انفصل الرقم", close: "مقطوعة"}[b.state] || b.state)}</b>${b.me ? ` · الرقم ${esc(b.me)}` : ""} <span class="muted">· آخر تحديث ${esc(fmtIso(b.at))}</span></p>
+        ${b.state === "qr" && b.qr ? `<p class="muted">افتح واتساب في جوال المعهد ← الأجهزة المرتبطة ← ربط جهاز، وصوّر هذا الرمز:</p><div id="rmQr" style="background:#fff;padding:12px;display:inline-block;border-radius:10px"></div>` : ""}`}</div>` : ""}
+  <div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><h3 style="margin:0">قائمة واتساب ${q ? `· ${esc(q.date)}` : ""}</h3>
+      <div class="row" style="gap:6px"><select id="rmK" style="width:auto"><option value="all">المتأخرين + اللي قسطهم قريب</option><option value="over">المتأخرين بس</option><option value="soon">اللي قسطهم خلال ${r.before} أيام</option></select><button class="btn sm gold" id="rmBuild">جهّز قائمة الحين</button></div></div>
+    ${items.length ? `<p class="muted" style="margin:6px 0">${items.length} رسالة · انرسلت ${cnt("sent")} · انفتحت ${cnt("opened")} · بالانتظار ${cnt("new")}${cnt("fail") ? ` · فشلت ${cnt("fail")}` : ""}</p>` : `<p class="muted">ما فيه قائمة لليوم.</p>`}
+    ${r.wa === "semi" && cnt("new") ? `<div class="row" style="gap:8px;align-items:center;background:#fff8e6;border:1px solid var(--gold);border-radius:10px;padding:8px 12px;margin-bottom:8px"><button class="btn gold" id="rmGo">${S._waRun ? "⏸ إيقاف" : "▶ ابدأ الإرسال"}</button><span class="grow muted" id="rmCd">تنفتح محادثة واتساب ويب كل ${q.gap || r.gap} ثانية والرسالة جاهزة، وأنت تضغط إرسال (Enter).</span></div>` : ""}
+    <div class="list">${items.map((x, i) => `<div class="item" style="flex-wrap:wrap;gap:6px"><span class="grow">${esc(x.name)} <span class="muted" dir="ltr">${esc(x.phone)}</span> <span class="pill ${x.kind === "over" ? "a" : "e"}">${x.kind === "over" ? "متأخر" : "قسط قريب"}</span></span><span class="pill ${WA_PILL[x.st] || ""}">${WA_ST[x.st] || x.st}</span>${x.err ? `<span class="muted">${esc(x.err)}</span>` : ""}
+      ${r.wa === "semi" ? `<a class="btn sm" target="osWA" href="https://web.whatsapp.com/send?phone=${esc(x.phone)}&text=${encodeURIComponent(x.text)}" data-wao="${i}">فتح</a>` : ""}${x.st === "new" ? `<button class="btn sm" data-wsk="${i}">تخطي</button>` : ""}</div>`).join("")}</div></div>`;
+  if ($("#rmQr") && b && b.qr) loadQR().then(qrcode => { const g = qrcode(0, "L"); g.addData(b.qr); g.make(); const x = $("#rmQr"); if (x) x.innerHTML = g.createSvgTag({cellSize: 4, margin: 0}); }).catch(() => {});
+  $("#rmR").onclick = () => { S._rem = null; render(); };
+  // while the number waits to be linked, the QR changes every few seconds: refresh it
+  clearTimeout(S._remT); if (b && b.state === "qr" && r.wa === "bot") S._remT = setTimeout(() => { if (S.finTab === "remind" && !busyEditing()) { S._rem = null; render(); } }, 15000);
+  $("#rmOn").onchange = async e => { try { await setDoc(ref("fin/remind"), {on: e.target.checked}, {merge: true}); S._rem.r.on = e.target.checked; logAction(e.target.checked ? "تشغيل تذكير الأقساط" : "إيقاف تذكير الأقساط", ""); toast(e.target.checked ? "التذكير شغّال" : "التذكير طفى"); render(); } catch (x) { handleWriteErr(x); e.target.checked = !e.target.checked; } };
+  $("#rmSave").onclick = async () => {
+    const d = {push: $("#rmPush").checked, email: $("#rmMail").checked, wa: $("#rmWa").value, gap: Math.max(20, Math.min(300, Number($("#rmGap").value) || 20)), before: Math.max(1, Math.min(14, Number($("#rmB").value) || 3)), overdueDay: $("#rmD").value};
+    try { await setDoc(ref("fin/remind"), d, {merge: true}); Object.assign(S._rem.r, d); logAction("إعدادات تذكير الأقساط", `${WA_MODE[d.wa]} · ${d.gap} ثانية`); toast("انحفظت الإعدادات"); render(); } catch (x) { handleWriteErr(x); }
+  };
+  const saveItems = async L => { await setDoc(ref("fin/waQueue"), {items: L}, {merge: true}); S._rem.q = {...S._rem.q, items: L}; };
+  $("#rmBuild").onclick = async e => {
+    if (r.wa === "off") return toast("اختر طريقة الواتساب أول واحفظ");
+    const k = $("#rmK").value, t = today(), lim = addDaysISO(t, r.before), L = [];
+    Object.entries(S.finAcc || {}).forEach(([num, a]) => { const st = accStatus(a, paysOf(num)), ph = normPhone(a.phone || (S.stPhones || {})[num] || ""); if (!/^9665\d{8}$/.test(ph)) return;
+      const name = a.name || (S.students[num] || {}).name || "";
+      if (st.overdue > 0.01 && k !== "soon") L.push({num, name, phone: ph, kind: "over", text: remText("over", name, st.overdue), st: "new"});
+      else if (st.next && st.next.due > t && st.next.due <= lim && k !== "over") L.push({num, name, phone: ph, kind: "soon", text: remText("soon", name, Math.max(0, Number(st.next.amount) - (st.next.covered || 0)) || st.next.amount, st.next.due), st: "new"}); });
+    if (!L.length) return toast("ما فيه أحد ينطبق عليه");
+    if (items.some(x => x.st === "new") && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "متأكد؟ تنمسح القائمة الحالية"; return; }
+    try { const d = {date: t, mode: r.wa, gap: r.gap, items: L, at: new Date().toISOString(), by: S.adminRole}; await setDoc(ref("fin/waQueue"), d); S._rem.q = d; logAction("تجهيز قائمة واتساب", `${L.length} رسالة`); toast(`تجهّزت ${L.length} رسالة${r.wa === "bot" ? "، والخدمة بترسلها خلال دقايق" : ""}`); render(); } catch (x) { handleWriteErr(x); }
+  };
+  el.querySelectorAll("[data-wsk]").forEach(x => x.onclick = async () => { const L = clone(items); L[Number(x.dataset.wsk)].st = "skip"; try { await saveItems(L); render(); } catch (e) { handleWriteErr(e); } });
+  el.querySelectorAll("[data-wao]").forEach(a => a.addEventListener("click", () => { const L = clone(items), i = Number(a.dataset.wao); if (L[i].st === "new") { L[i].st = "opened"; saveItems(L).then(render).catch(() => {}); } }));
+  if ($("#rmGo")) $("#rmGo").onclick = () => {
+    if (S._waRun) { clearInterval(S._waRun); S._waRun = null; render(); return; }
+    const gap = Math.max(20, Number(q.gap || r.gap) || 20); let left = 0;
+    const next = async () => {
+      const L = clone((S._rem.q || {}).items || []), i = L.findIndex(x => x.st === "new");
+      if (i < 0) { clearInterval(S._waRun); S._waRun = null; toast("خلصت القائمة ✓"); render(); return; }
+      const url = `https://web.whatsapp.com/send?phone=${L[i].phone}&text=${encodeURIComponent(L[i].text)}`;
+      // the first chat opens from the click; the next ones reuse the same window (no new pop-up for the browser to block)
+      let w = S._waWin && !S._waWin.closed ? S._waWin : null;
+      if (w) { try { w.location.href = url; } catch { w = null; } }
+      if (!w) { w = window.open(url, "osWA"); S._waWin = w; }
+      if (!w) { clearInterval(S._waRun); S._waRun = null; toast("المتصفح منع فتح النافذة، اسمح بالنوافذ المنبثقة للموقع", 1); render(); return; }
+      L[i].st = "opened"; try { await saveItems(L); } catch {}
+      left = gap; const cd = $("#rmCd"); if (cd) cd.textContent = `انفتحت محادثة ${L[i].name}. اضغط إرسال في واتساب · الجاية بعد ${left} ثانية`;
+    };
+    S._waRun = setInterval(() => { left--; const cd = $("#rmCd"); if (left > 0) { if (cd) cd.textContent = cd.textContent.replace(/\d+ ثانية$/, left + " ثانية"); return; } next(); }, 1000);
+    next(); const g = $("#rmGo"); if (g) g.textContent = "⏸ إيقاف";
+  };
 }
 /* employees' payroll sheets sent by human resources (attendance deductions already applied) */
 function finHrPay(el){
@@ -8208,53 +8507,20 @@ function finAccounts(el){ ensureFin();
   };
   draw(); $("#faQ").oninput = draw; $("#faF").onchange = draw; $("#faD").onchange = draw; $("#faG").onchange = draw;
 }
-/* ---- student files in the finance account: national ID, high-school certificate, contract, receipt, other.
-   The files live on the classroom server; the account keeps only a marker per file. ---- */
-const FIN_DOC = {nid: "الهوية الوطنية", cert: "الشهادة الثانوية", contract: "العقد", receipt: "السند", other: "أخرى"};
+/* ---- student files in the finance account: the same store as the trainee profile (studentDocs/{num}),
+   so a contract uploaded by finance shows in academic affairs' file and the other way round. ---- */
 function finDocsCard(num, acc){
-  const L = acc.docs || [], has = !!(S.finAcc || {})[num];
-  const app = (S.apps || []).find(a => a.num === num && (a.files || []).length);
-  return `<div class="card" style="background:var(--bg)"><h3>📁 ملفات الطالب (${L.length})</h3>
-    <div class="list">${L.map((d, i) => `<div class="item" style="padding:8px 12px;flex-wrap:wrap;gap:6px"><span class="grow"><b>${esc(d.label)}</b> <span class="muted">${esc(d.name || "")} · ${esc(fmtDate(String(d.at || "").slice(0, 10)))}${d.by ? " · " + esc(ROLES[d.by] || d.by) : ""}</span></span>
-      <button class="btn sm" data-fdv="${i}">عرض</button><button class="btn sm danger" data-fdd="${i}">حذف</button></div>`).join("") || `<div class="muted" style="padding:4px 2px">ما فيه ملفات للحين.</div>`}
-    ${app ? app.files.map((f, i) => `<div class="item" style="padding:8px 12px"><span class="grow"><b>${esc(f.label)}</b> <span class="muted">من طلب الالتحاق</span></span><button class="btn sm" data-fda="${i}">عرض</button></div>`).join("") : ""}</div>
-    <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:flex-end">
-      <label class="f" style="width:170px">نوع الملف<select id="fdK">${Object.entries(FIN_DOC).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
-      <label class="f" style="width:170px;display:none" id="fdLw">اسم الملف<input type="text" id="fdL" maxlength="60" placeholder="مثل: خطاب جهة العمل"></label>
-      <label class="f grow">الملف: صورة أو PDF (حتى 20 ميجا)<input type="file" id="fdF" accept="image/*,application/pdf,.pdf" multiple></label>
-      <button class="btn sm gold" id="fdUp" ${has ? "" : "disabled"}>⬆️ رفع</button></div>
-    ${has ? "" : `<p class="muted" style="margin:6px 0 0">احفظ الحساب أول، بعدين ترفع الملفات.</p>`}</div>`;
+  const old = acc.docs || [];   // files uploaded by the first version, kept on the account record
+  return `<div class="card" style="background:var(--bg)"><h3>📁 ملفات الطالب</h3>
+    <p class="muted" style="margin:0 0 8px">الهوية والشهادة والعقد والسندات وغيرها. نفس الملفات اللي في «ملف المتدرب» عند الشؤون الأكاديمية.</p>
+    <div class="list" id="pfDocs"><div class="muted">جاري التحميل…</div></div>
+    ${old.length ? `<div class="list" style="margin-top:6px">${old.map((d, i) => `<div class="item" style="padding:8px 12px"><span class="grow"><b>${esc(d.label)}</b> <span class="muted">${esc(d.name || "")}</span></span><button class="btn sm" data-fdv="${i}">فتح</button></div>`).join("")}</div>` : ""}
+    ${docUpRow()}</div>`;
 }
-function finDocsWire(num, acc, s, draw){
-  const view = async m => { const w = window.open("", "_blank"); try { const u = await srvUrl(m, true); if (w) w.location = u; else location.href = u; } catch (e) { console.error(e); if (w) w.close(); toast("تعذّر فتح الملف، تأكد إن سيرفر الملفات شغّال"); } };
-  const save = async (list, msg, det) => { await setDoc(ref("finAccounts/" + num), {docs: list}, {merge: true}); acc.docs = list; S.finAcc[num] = {...S.finAcc[num], docs: list}; logAction(msg, det); };
-  $("#fdK").onchange = () => { $("#fdLw").style.display = $("#fdK").value === "other" ? "" : "none"; };
-  $("#modalBox").querySelectorAll("[data-fdv]").forEach(b => b.onclick = () => { const d = (acc.docs || [])[Number(b.dataset.fdv)]; if (d) view(d.m); });
-  $("#modalBox").querySelectorAll("[data-fda]").forEach(b => b.onclick = () => { const a = (S.apps || []).find(x => x.num === num), f = a && a.files[Number(b.dataset.fda)]; if (f) view(f.m); });
-  $("#modalBox").querySelectorAll("[data-fdd]").forEach(b => b.onclick = async () => {
-    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟"; return; }
-    const l = [...(acc.docs || [])], [x] = l.splice(Number(b.dataset.fdd), 1); b.disabled = true;
-    try { await save(l, "حذف ملف طالب", `${s.name} · ${x.label}`); toast("انحذف الملف"); draw(); } catch (e) { handleWriteErr(e); b.disabled = false; }
-  });
-  $("#fdUp").onclick = async e => {
-    const files = [...($("#fdF").files || [])], k = $("#fdK").value, label = k === "other" ? ($("#fdL").value.trim() || "أخرى") : FIN_DOC[k];
-    if (!files.length) return toast("اختر الملف");
-    if (files.some(f => f.size > SRV_MAX)) return toast("فيه ملف أكبر من 20 ميجا");
-    if (files.some(f => !isPdfFile(f) && !/^image\//.test(f.type || ""))) return toast("الملفات لازم تكون صور أو PDF");
-    e.target.disabled = true; e.target.textContent = "جاري الرفع…";
-    const add = [];
-    try {
-      for (const f of files) {
-        const pdf = isPdfFile(f), big = !pdf && f.size > 4 * 1024 ** 2;
-        const blob = big ? new Blob([dataBytes(await compressImage(f))], {type: "image/jpeg"}) : f;
-        const ext = pdf ? "pdf" : big ? "jpg" : ((f.name || "").split(".").pop() || "jpg").toLowerCase().slice(0, 5);
-        const type = pdf ? "application/pdf" : big ? "image/jpeg" : (f.type || "image/jpeg");
-        add.push({kind: k, label, name: f.name || "", m: await srvPut(blob, `${label} - ${s.name}.${ext}`, type), at: new Date().toISOString(), by: S.adminRole});
-      }
-      await save([...(acc.docs || []), ...add], "رفع ملف طالب", `${s.name} · ${label}${add.length > 1 ? " × " + add.length : ""}`);
-      toast(add.length > 1 ? `انرفعت ${add.length} ملفات` : "انرفع الملف"); draw();
-    } catch (x) { console.error(x); e.target.disabled = false; e.target.textContent = "⬆️ رفع"; if (x && x.code) handleWriteErr(x); else toast("تعذّر رفع الملف، تأكد إن سيرفر الملفات شغّال"); }
-  };
+function finDocsWire(num, acc){
+  stuDocsBind(num);
+  $("#modalBox").querySelectorAll("[data-fdv]").forEach(b => b.onclick = async () => { const d = (acc.docs || [])[Number(b.dataset.fdv)]; if (!d) return; const w = window.open("", "_blank");
+    try { const u = await srvUrl(d.m, true); if (w) w.location = u; else location.href = u; } catch (e) { console.error(e); if (w) w.close(); toast("تعذّر فتح الملف"); } });
 }
 function openFinAccount(num){ ensureFin();
   const s = S.students[num]; if (!s) return;
@@ -8360,7 +8626,7 @@ function openFinAccount(num){ ensureFin();
       const o = $("#pInstMulti"); o.value = c.map(x => x.dataset.isel).join(","); o.hidden = false; o.textContent = `الأقساط المحددة (${c.length})`; $("#pInst").value = o.value;
       $("#pAmt").value = t; $("#pN").value = c.map(x => x.dataset.ilbl).join(" + ");
       $("#pAmt").closest(".card").scrollIntoView({behavior: "smooth", block: "center"}); toast("المبلغ جاهز، أرفق الإيصال واضغط تسجيل الدفعة"); };
-    finDocsWire(num, acc, s, draw);
+    finDocsWire(num, acc);
     $("#xT").onchange = () => { const o = $("#xT").selectedOptions[0]; $("#xL").style.display = $("#xT").value === "_o" ? "" : "none"; if (o && o.dataset.fee) $("#xA").value = o.dataset.fee; };
     const saveExtras = async (list, msg) => { try { await setDoc(ref("finAccounts/" + num), {extras: list}, {merge: true}); acc.extras = list; S.finAcc[num] = {...S.finAcc[num], extras: list}; logAction(msg, s.name); toast("انحفظ"); draw(); } catch (e) { handleWriteErr(e); } };
     $("#xAdd").onclick = () => { const label = $("#xT").value === "_o" ? $("#xL").value.trim() : $("#xT").value, amount = Number($("#xA").value) || 0; if (!label || amount <= 0) return toast("اختر النوع واكتب المبلغ"); saveExtras([...(acc.extras || []), {label, amount, date: $("#xD").value || today()}], `رسوم إضافية: ${label} ${amount}`); };
