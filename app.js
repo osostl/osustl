@@ -6803,7 +6803,34 @@ function printStudentFile(num){ ensureFin(); if (needSec(() => printStudentFile(
     <div class="sig"><div>الشؤون الأكاديمية</div>${acc ? "<div>المالية</div>" : ""}<div>مدير المعهد</div></div>`;
   fillPrint(w, `ملف المتدرب ${st.name}`, [{html}], false, "الشؤون الأكاديمية");
 }
-function openProfile(num){ if (needSec(() => openProfile(num))) return;
+/* finance sees the same unified file, read-only: personal data comes through the push service (the login code stays hidden) */
+async function openProfileRO(num, fromFin){
+  const st = S.students[num]; if (!st) return;
+  S._modalGroup = null; S._finModal = null;
+  $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0;font-family:var(--display);color:var(--green);font-weight:600">ملف المتدرب · ${esc(st.name)}</h2><div class="row" style="gap:6px">${fromFin ? `<button class="btn sm gold" id="pfBack">↩ الحساب المالي</button>` : ""}<button class="btn sm" id="pfx">إغلاق</button></div></div>
+    <p class="muted" style="margin:0">الرقم الأكاديمي ${esc(num)} · للقراءة. تعديل البيانات من الشؤون الأكاديمية.</p>
+    <div id="pfRO" class="muted">جاري تحميل البيانات…</div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
+    <div><h3 style="margin:0">ملخص المتدرب</h3><div id="pfSum" class="muted" style="margin-top:6px">جاري التحميل…</div></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
+    <div><h3 style="margin:0 0 4px">المستندات</h3><div class="list" id="pfDocs"><div class="muted">جاري التحميل…</div></div>${docUpRow()}</div>`;
+  $("#modal").classList.add("on");
+  $("#pfx").onclick = closeModal;
+  if ($("#pfBack")) $("#pfBack").onclick = () => openFinAccount(num);
+  stuDocsBind(num);
+  stuSummary(num).catch(x => { console.error(x); const b = $("#pfSum"); if (b) b.textContent = "تعذّر تحميل الحضور والدرجات. تأكد إن قواعد Firebase الجديدة منشورة."; });
+  try {
+    const url = ((S.site || {}).pushUrl || "").replace(/\/+$/, ""); if (!url) throw new Error("no service");
+    const r = await fetch(url + "/stu-profile", {method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + await S.authUser.getIdToken()}, body: JSON.stringify({num})});
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "failed"), {status: r.status});
+    const p = j.profile || {}, row = (l, v) => `<div class="item" style="padding:6px 10px"><span class="muted" style="min-width:130px">${l}</span><b class="grow" ${/^[\d+@.\w-]+$/.test(String(v || "")) ? 'dir="ltr" style="text-align:right"' : ""}>${esc(v || "—")}</b></div>`;
+    const box = $("#pfRO"); if (!box) return; box.classList.remove("muted");
+    box.innerHTML = `<div class="list">${row("رقم الهوية / الإقامة", p.nid)}${row("تاريخ الميلاد", p.dob)}${row("الجنسية", p.nat)}${row("جوال المتدرب", p.phone)}${row("جوال ولي الأمر", p.gphone)}${row("البريد", p.email)}${row("المؤهل", p.edu)}${row("المدينة / الحي", p.city)}${p.note ? row("ملاحظات", p.note) : ""}</div>`;
+  } catch (e) { console.error(e); const box = $("#pfRO"); if (box) box.textContent = e.status === 404 ? "حدّث worker في Cloudflare لآخر نسخة عشان تظهر البيانات الشخصية." : "تعذّر تحميل البيانات الشخصية."; }
+}
+function openProfile(num, fromFin){
+  if (S.adminRole === "finance") return openProfileRO(num, fromFin);
+  if (needSec(() => openProfile(num, fromFin))) return;
   const st = S.students[num]; if (!st) return;
   const p = (S.stProf || {})[num] || {};
   S._modalGroup = null; S._finModal = null;
@@ -8541,7 +8568,7 @@ function openFinAccount(num){ ensureFin();
         + (left > 0 && (S.finAcc || {})[num] ? ` <button class="btn sm gold" data-payinst="${left}" data-instkey="${esc(i.key)}" data-instlbl="${esc(instName(i, st.sched))}">تسجيل الدفعة</button>` : "");
     };
     $("#modalBox").innerHTML = `
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-family:var(--display);color:var(--green);font-weight:600">${esc(s.name)} · ${esc(num)}</h2><button class="btn sm" id="fx">إغلاق</button></div>
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-family:var(--display);color:var(--green);font-weight:600">${esc(s.name)} · ${esc(num)}</h2><div class="row" style="gap:6px">${["admin", "academic", "finance"].includes(S.adminRole) ? `<button class="btn sm gold" id="fProf">📋 ملف المتدرب</button>` : ""}<button class="btn sm" id="fx">إغلاق</button></div></div>
     <div class="stats"><div class="stat"><div class="n">${SAR(st.net)}</div><div class="l">الصافي</div></div><div class="stat"><div class="n">${SAR(st.paid)}</div><div class="l">مدفوع</div></div><div class="stat"><div class="n">${SAR(st.remaining)}</div><div class="l">متبقي</div></div><div class="stat"><div class="n" style="color:${st.overdue ? "var(--abs)" : "inherit"}">${SAR(st.overdue)}</div><div class="l">متأخر</div></div></div>
     <div class="card" style="background:var(--bg)"><h3>خطة السداد</h3>
       <div class="row">
@@ -8595,10 +8622,11 @@ function openFinAccount(num){ ensureFin();
       ${rcptBtns("payments", p)}<button class="btn sm" data-prc="${esc(p.id)}">السند</button>${p.void ? `<button class="btn sm gold" data-pres="${esc(p.id)}">استرجاع</button>` : `<button class="btn sm danger" data-pv="${esc(p.id)}">إلغاء</button>`}</div>`).join("") || `<span class="muted">ما فيه دفعات</span>`}</div></div>
     <div class="row"><button class="btn sm" id="fStmt">كشف حساب PDF</button>${acc.phone ? `<a class="btn sm gold" target="_blank" rel="noopener" href="https://wa.me/${normPhone(acc.phone)}?text=${encodeURIComponent(finReminder(s, st))}">تذكير واتساب</a>` : ""}</div>`;
     $("#fx").onclick = () => { S._finModal = null; closeModal(); };
+    if ($("#fProf")) $("#fProf").onclick = () => { S._finModal = null; openProfile(num, true); };
     const readForm = () => { acc.program = $("#fP").value; acc.fee = Number($("#fFee").value) || 0; acc.discount = Number($("#fDis").value) || 0; acc.discountNote = $("#fDisN").value.trim(); acc.plan = $("#fPl").value; acc.start = $("#fSt").value; acc.months = Number($("#fMo").value) || 4; acc.termGap = termGapOf($("#fGap") ? $("#fGap").value : acc.termGap); acc.second = $("#fSec").value; acc.phone = $("#fPh").value.trim(); acc.email = ($("#fEm") ? $("#fEm").value.trim().toLowerCase().slice(0, 120) : acc.email || ""); acc.partner = $("#fPar").value;
       document.querySelectorAll("[data-idue]").forEach(x => { const k = Number(x.dataset.idue); if (acc.installments[k]) acc.installments[k].due = x.value; });
       document.querySelectorAll("[data-iamt]").forEach(x => { const k = Number(x.dataset.iamt); if (acc.installments[k]) acc.installments[k].amount = Number(x.value) || 0; }); };
-    /* the installment total always follows the net: change one amount and the unpaid installments after it share the difference */
+    /* the installment total always follows the net: change one amount and the next unpaid installment takes the difference */
     const sumChk = () => { const net = Math.max(0, (Number($("#fFee").value) || 0) - (Number($("#fDis").value) || 0)), t = Math.round([...document.querySelectorAll("[data-iamt]")].reduce((a, x) => a + (Number(x.value) || 0), 0) * 100) / 100;
       if (!document.querySelector("[data-iamt]")) return;
       $("#fChk").innerHTML = Math.abs(t - net) <= 0.01 ? `مجموع الأقساط ${SAR(t)} = الصافي ✓` : `<span style="color:var(--abs)">مجموع الأقساط ${SAR(t)} والصافي ${SAR(net)} · الفرق ${SAR(Math.round((net - t) * 100) / 100)}</span>`; };
@@ -8608,10 +8636,12 @@ function openFinAccount(num){ ensureFin();
       const order = L.map((x, ix) => ix).sort((a, b) => (L[a].due || "").localeCompare(L[b].due || "") || a - b), pos = order.indexOf(k);
       let adj = order.slice(pos + 1).filter(ix => !done.has(ix)); if (!adj.length) adj = order.slice(0, pos).filter(ix => !done.has(ix)).reverse();
       let diff = Math.round((net - L.reduce((a, x) => a + (Number(x.amount) || 0), 0)) * 100) / 100;
-      for (let r = 0; r < 3 && Math.abs(diff) > 0.009 && adj.length; r++) {
-        const each = Math.trunc(diff / adj.length * 100) / 100; let given = 0;
-        adj.forEach((ix, j) => { let a = j === adj.length - 1 ? Math.round((diff - given) * 100) / 100 : each; const nv = Math.max(0, Math.round(((Number(L[ix].amount) || 0) + a) * 100) / 100); a = Math.round((nv - (Number(L[ix].amount) || 0)) * 100) / 100; L[ix].amount = nv; given = Math.round((given + a) * 100) / 100; });
-        diff = Math.round((diff - given) * 100) / 100; adj = adj.filter(ix => L[ix].amount > 0);
+      // the difference goes to the next unpaid installment only (paid less → the next one is bigger, paid more → smaller);
+      // if the next one cannot take all of it (it would go below zero), the rest moves on to the one after
+      for (const ix of adj) {
+        if (Math.abs(diff) <= 0.009) break;
+        const cur = Number(L[ix].amount) || 0, nv = Math.max(0, Math.round((cur + diff) * 100) / 100);
+        L[ix].amount = nv; diff = Math.round((diff - (nv - cur)) * 100) / 100;
       }
       document.querySelectorAll("[data-iamt]").forEach(x => { const i = Number(x.dataset.iamt); if (L[i] && i !== k) x.value = L[i].amount; });
       sumChk(); if (Math.abs(diff) > 0.009) toast("ما قدرت أوزّع الفرق كله، عدّل المبالغ يدوياً");
