@@ -8352,8 +8352,10 @@ function accStatus(acc, pays){
   const inst = [...(acc.installments || []).map((x, ix) => ({...x, ix})), ...extras.map((x, xi) => ({due: x.date, amount: Number(x.amount) || 0, label: x.label, xi}))].sort((a, b) => a.due.localeCompare(b.due));
   let cum = 0, dueNow = 0, next = null;
   inst.forEach(i => { cum += Number(i.amount) || 0; if (i.due <= today()) dueNow = cum; else if (!next && cum > paid) next = i; });
-  const remaining = Math.max(0, Math.round((net - paid) * 100) / 100), overdue = Math.max(0, Math.round((dueNow - paid) * 100) / 100);
-  const status = !net ? "none" : remaining === 0 ? "paid" : overdue > 0 ? "late" : "ok";
+  // less than one riyal left is rounding (installments like 661.73), never a late payment
+  const remaining = Math.max(0, Math.round((net - paid) * 100) / 100), od = Math.round((dueNow - paid) * 100) / 100, overdue = od >= 1 ? od : 0;
+  const credit = Math.max(0, Math.round((paid - net) * 100) / 100), due = Math.round(Math.min(dueNow, net) * 100) / 100;
+  const status = !net ? "none" : remaining < 1 ? "paid" : overdue > 0 ? "late" : "ok";
   // a payment marked for an installment (p.inst = "i0", "x1"…) goes to it first; the rest fills the schedule in date order
   const sched = inst.map(i => ({...i, key: instKey(i), covered: 0, pays: []}));
   const live = pays.filter(p => !p.void).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.receiptNo || "").localeCompare(b.receiptNo || ""));
@@ -8363,8 +8365,8 @@ function accStatus(acc, pays){
     String(p.inst || "").split(",").forEach(k => { const t = k && sched.find(i => i.key === k); if (!t || left <= 0.0001) return; const a = Math.min(left, room(t)); put(t, p, a); left = Math.round((left - a) * 100) / 100; });
     if (left > 0.0001) pool.push({p, left}); });
   pool.forEach(x => { for (const i of sched) { if (x.left <= 0.0001) break; const a = Math.min(x.left, room(i)); put(i, x.p, a); x.left = Math.round((x.left - a) * 100) / 100; } });
-  sched.forEach(i => { i.st = i.covered >= (Number(i.amount) || 0) - 0.001 ? "paid" : i.due <= today() ? "late" : i.covered > 0 ? "part" : "due"; });
-  return {net, paid, remaining, overdue, status, next, sched};
+  sched.forEach(i => { i.st = i.covered >= (Number(i.amount) || 0) - 0.999 ? "paid" : i.due <= today() ? "late" : i.covered > 0 ? "part" : "due"; });
+  return {net, paid, remaining, overdue, status, next, sched, credit, due};
 }
 const FST = {none: "بدون خطة", paid: "مسدد", ok: "منتظم", late: "متأخر"};
 const FST_PILL = {none: "", paid: "p", ok: "e", late: "a"};
@@ -8484,34 +8486,48 @@ function finHrPay(el){
     try { const v = {status: "paid", paidAt: new Date().toISOString(), paidBy: ROLES[S.adminRole] || S.adminRole}; await setDoc(ref("hrPayroll/" + p.id), v, {merge: true}); Object.assign(p, v); logAction("صرف رواتب الموظفين", `${p.month} · ${SAR(p.total)}`); toast("تم ✓"); render(); } catch (x) { handleWriteErr(x); } });
 }
 function finRows(){ ensureFin();
-  return Object.values(S.students).map(s => { const acc = (S.finAcc || {})[s.num]; return {s, acc, st: acc ? accStatus(acc, paysOf(s.num)) : {net: 0, paid: 0, remaining: 0, overdue: 0, status: "none"}}; });
+  return Object.values(S.students).map(s => { const acc = (S.finAcc || {})[s.num]; return {s, acc, st: acc ? accStatus(acc, paysOf(s.num)) : {net: 0, paid: 0, remaining: 0, overdue: 0, status: "none", credit: 0, due: 0}}; });
 }
 function finSummary(el){ ensureFin();
   const rows = finRows(), m = today().slice(0, 7);
-  const sum = k => rows.reduce((a, r) => a + r.st[k], 0);
-  const monthPaid = (S.pays || []).filter(p => !p.void && (p.date || "").startsWith(m)).reduce((a, p) => a + Number(p.amount), 0);
+  const sum = k => Math.round(rows.reduce((a, r) => a + (r.st[k] || 0), 0) * 100) / 100;
+  const live = (S.pays || []).filter(p => !p.void), withAcc = new Set(rows.filter(r => r.acc).map(r => r.s.num));
+  // every payment counts, the same way as the month figure; what was paid by trainees without a finance account is shown apart
+  const allPaid = Math.round(live.reduce((a, p) => a + (Number(p.amount) || 0), 0) * 100) / 100, noAccPaid = Math.round(live.filter(p => !withAcc.has(p.num)).reduce((a, p) => a + (Number(p.amount) || 0), 0) * 100) / 100;
+  const monthPaid = live.filter(p => (p.date || "").startsWith(m)).reduce((a, p) => a + Number(p.amount), 0);
+  const dueNow = sum("due"), paidOnDue = Math.round(rows.reduce((a, r) => a + Math.min(r.st.paid, r.st.due || 0), 0) * 100) / 100;
+  const credits = rows.filter(r => r.st.credit >= 1).sort((a, b) => b.st.credit - a.st.credit);
   const progs = (S.finSet.programs || []).map(pr => { const rs = rows.filter(r => r.acc && r.acc.program === pr.id); return {pr, n: rs.length, net: rs.reduce((a, r) => a + r.st.net, 0), paid: rs.reduce((a, r) => a + r.st.paid, 0)}; });
-  const methods = {}; (S.pays || []).filter(p => !p.void).forEach(p => methods[p.method] = (methods[p.method] || 0) + Number(p.amount));
+  const methods = {}; live.forEach(p => methods[p.method] = (methods[p.method] || 0) + Number(p.amount));
+  const pct = (a, b) => b ? Math.round(a / b * 100) + "%" : "—";
   el.innerHTML = `<div class="card"><h2>الملخص المالي</h2>
     <div class="stats">
-      <div class="stat"><div class="n">${SAR(sum("net"))}</div><div class="l">إجمالي المستحق</div></div>
-      <div class="stat"><div class="n">${SAR(sum("paid"))}</div><div class="l">المحصّل</div></div>
-      <div class="stat"><div class="n">${SAR(sum("remaining"))}</div><div class="l">المتبقي</div></div>
+      <div class="stat"><div class="n">${SAR(sum("net"))}</div><div class="l">قيمة العقود (كل السنوات)</div></div>
+      <div class="stat"><div class="n">${SAR(dueNow)}</div><div class="l">المستحق حتى اليوم</div></div>
+      <div class="stat"><div class="n">${SAR(allPaid)}</div><div class="l">المحصّل${noAccPaid ? ` <span style="display:block;font-size:11px">منها ${SAR(noAccPaid)} لطلاب بدون حساب مالي</span>` : ""}</div></div>
+      <div class="stat"><div class="n">${pct(paidOnDue, dueNow)}</div><div class="l">نسبة التحصيل من المستحق</div></div>
+      <div class="stat"><div class="n">${SAR(sum("remaining"))}</div><div class="l">المتبقي على الطلاب (كل السنوات)</div></div>
       <div class="stat"><div class="n" style="color:var(--abs)">${SAR(sum("overdue"))}</div><div class="l">متأخر السداد (${rows.filter(r => r.st.status === "late").length} طالب)</div></div>
+      ${credits.length ? `<div class="stat" style="cursor:pointer" id="fsCr"><div class="n" style="color:#b54708">${SAR(sum("credit"))}</div><div class="l">مدفوع زيادة عن الرسوم (${credits.length} طالب) · اضغط للأسماء</div></div>` : ""}
       <div class="stat"><div class="n">${SAR(monthPaid)}</div><div class="l">محصّل هذا الشهر</div></div>
       <div class="stat"><div class="n">${SAR(monthFlow(m).out)}</div><div class="l">مصروف هذا الشهر</div></div>
       <div class="stat"><div class="n" style="color:${monthFlow(m).net < 0 ? "var(--abs)" : "var(--green)"}">${SAR(monthFlow(m).net)}</div><div class="l">صافي هذا الشهر</div></div>
       <div class="stat"><div class="n">${rows.filter(r => r.st.status === "none").length}</div><div class="l">طلاب بدون خطة سداد</div></div>
-    </div></div>
+    </div>
+    <div id="fsCrL" style="display:none;margin-top:10px"><p class="muted" style="margin:0 0 6px">هذول دفعوا أكثر من رسومهم. غالباً دفعة انسجلت على طالب غلط، أو رسومه ناقصة في حسابه. افتح الحساب وراجعه.</p>
+      <div class="list">${credits.map(r => `<div class="item"><span class="grow">${esc(r.s.name)} <span class="muted">${esc(r.s.num)}</span></span><span class="muted">الرسوم ${SAR(r.st.net)} · المدفوع ${SAR(r.st.paid)}</span><b style="color:#b54708">+${SAR(r.st.credit)}</b><button class="btn sm" data-fsacc="${esc(r.s.num)}">الحساب</button></div>`).join("")}</div></div></div>
   <div class="card"><h2>حسب البرنامج</h2>${progs.length ? (() => {
     const line = (name, x, b) => `<tr${b ? ' style="font-weight:700;background:var(--gold-pale)"' : ""}><td class="nm">${name}</td><td>${x.n}</td><td>${SAR(x.net)}</td><td>${SAR(x.paid)}</td><td>${x.net ? Math.round(x.paid / x.net * 100) : 0}%</td></tr>`;
     const add = L => L.reduce((a, x) => ({n: a.n + x.n, net: a.net + x.net, paid: a.paid + x.paid}), {n: 0, net: 0, paid: 0});
     const none = rows.filter(r => r.acc && !progOfAcc(r.acc)), noneX = {n: none.length, net: none.reduce((a, r) => a + r.st.net, 0), paid: none.reduce((a, r) => a + r.st.paid, 0)};
     const body = PROG_GROUPS.map(g => { const L = progs.filter(x => progGroup(x.pr.name) === g); return L.length ? L.map(x => line(esc(x.pr.name), x)).join("") + line("مجموع " + g, add(L), true) : ""; }).join("")
       + (noneX.n ? line(`<span style="color:var(--abs)">⚠️ بدون برنامج (اربطهم من الإعدادات)</span>`, noneX) : "") + line("المجموع الكلي", add([...progs, noneX]), true);
-    return `<div class="tbl"><table><thead><tr><th class="nm">البرنامج</th><th>الطلاب</th><th>المستحق</th><th>المحصّل</th><th>النسبة</th></tr></thead><tbody>${body}</tbody></table></div>`; })() : `<p class="muted" style="margin:0">أضف البرامج ورسومها من "البرامج والرسوم".</p>`}</div>
+    return `<div class="tbl"><table><thead><tr><th class="nm">البرنامج</th><th>الطلاب</th><th>قيمة العقود</th><th>المحصّل</th><th>النسبة</th></tr></thead><tbody>${body}</tbody></table></div>`; })() : `<p class="muted" style="margin:0">أضف البرامج ورسومها من "البرامج والرسوم".</p>`}</div>
   <div class="card"><h2>حسب طريقة الدفع</h2>${Object.keys(methods).length ? `<div class="list">${Object.entries(methods).map(([k, v]) => `<div class="item"><span class="grow">${esc(k)}</span><b>${SAR(v)}</b></div>`).join("")}</div>` : `<p class="muted" style="margin:0">ما فيه دفعات بعد.</p>`}</div>`;
+  if ($("#fsCr")) $("#fsCr").onclick = () => { const x = $("#fsCrL"); x.style.display = x.style.display === "none" ? "" : "none"; };
+  el.querySelectorAll("[data-fsacc]").forEach(b => b.onclick = () => openFinAccount(b.dataset.fsacc));
 }
+
 function finAccounts(el){ ensureFin();
   const progName = id => ((S.finSet.programs || []).find(p => p.id === id) || {}).name || "—";
   el.innerHTML = `<div class="card"><h2>حسابات الطلاب</h2><div class="row"><input type="text" id="faQ" class="grow" placeholder="ابحث بالاسم أو الرقم" value="${esc(S.faQ || "")}"><select id="faF" style="width:auto"><option value="">الكل</option>${Object.entries(FST).map(([k, v]) => `<option value="${k}" ${S.faF === k ? "selected" : ""}>${v}</option>`).join("")}</select>
