@@ -8585,6 +8585,7 @@ function openFinAccount(num){ ensureFin();
         <label class="f" for="fSec" style="width:160px;${acc.plan === "half" ? "" : "display:none"}">موعد الدفعة الثانية<input type="date" id="fSec" value="${esc(acc.second || "")}"></label>
         <label class="f" for="fPd" style="width:130px">يوم السداد الشهري<select id="fPd"><option value="">—</option>${PAY_DAYS.map(d => `<option value="${d}" ${acc.payDay === d ? "selected" : ""}>يوم ${d}</option>`).join("")}</select></label>
         <button class="btn sm" id="fGen" style="align-self:flex-end">توليد الجدول</button>
+        ${(acc.installments || []).length > 1 ? `<button class="btn sm" id="fFix" style="align-self:flex-end" title="الأقساط اللي ما بدأ سدادها ترجع لمبلغ القسط الأساسي، والفرق كله على القسط الجاي">↺ رتّب الأقساط الباقية</button>` : ""}
       </div>
       ${acc.plan === "qasima" ? `<p class="muted">الطالب يقسّط مع قسيمة بلس، والمعهد يستلم المبلغ كامل. سجّل الدفعة بطريقة "قسيمة بلس" لما يوصل المبلغ.</p>` : ""}
       <div class="row" style="margin-top:8px">
@@ -8664,6 +8665,18 @@ function openFinAccount(num){ ensureFin();
     $("#fP").onchange = () => { readForm(); const p = progs.find(x => x.id === acc.program); if (p) acc.fee = Number(p.fee) || 0; draw(); };
     $("#fPl").onchange = () => { readForm(); if (acc.plan === "term" && (acc.months < 2 || acc.months === 4)) acc.months = 10; acc.installments = buildPlan(Math.max(0, acc.fee - acc.discount), acc.plan, acc.start, acc.months, acc.second, acc.payDay, acc.termGap); draw(); };
     $("#fPd").onchange = () => { readForm(); acc.payDay = Number($("#fPd").value) || null; acc.installments = applyPayDay(acc, acc.payDay, paysOf(num)); draw(); };
+    /* undo an old even spread: every unpaid installment back to the base amount (net ÷ number of installments), the difference on the next one */
+    if ($("#fFix")) $("#fFix").onclick = () => {
+      readForm(); const net = Math.max(0, acc.fee - acc.discount), L = acc.installments; if (!L.length) return;
+      const done = new Set(st.sched.filter(i => i.xi === undefined && i.covered > 0).map(i => i.ix));
+      const order = L.map((x, ix) => ix).sort((a, b) => (L[a].due || "").localeCompare(L[b].due || "") || a - b), open = order.filter(ix => !done.has(ix));
+      if (!open.length) return toast("كل الأقساط بدأ سدادها، ما فيه شي يترتّب");
+      const base = Math.round(net / L.length * 100) / 100;
+      open.forEach(ix => { L[ix].amount = base; });
+      const diff = Math.round((net - L.reduce((a, x) => a + (Number(x.amount) || 0), 0)) * 100) / 100;
+      let left = diff; for (const ix of open) { if (Math.abs(left) <= 0.009) break; const cur = L[ix].amount, nv = Math.max(0, Math.round((cur + left) * 100) / 100); L[ix].amount = nv; left = Math.round((left - (nv - cur)) * 100) / 100; }
+      draw(); toast(`رجعت الأقساط الباقية ${SAR(base)}${Math.abs(diff) > 0.009 ? ` والفرق (${SAR(diff)}) على القسط الجاي` : ""}. راجعها واضغط «حفظ الحساب»`);
+    };
     $("#fGen").onclick = () => { readForm(); acc.installments = buildPlan(Math.max(0, acc.fee - acc.discount), acc.plan, acc.start, acc.months, acc.second, acc.payDay, acc.termGap); draw(); };
     $("#fSave").onclick = async () => {
       readForm();
