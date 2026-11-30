@@ -8208,6 +8208,54 @@ function finAccounts(el){ ensureFin();
   };
   draw(); $("#faQ").oninput = draw; $("#faF").onchange = draw; $("#faD").onchange = draw; $("#faG").onchange = draw;
 }
+/* ---- student files in the finance account: national ID, high-school certificate, contract, receipt, other.
+   The files live on the classroom server; the account keeps only a marker per file. ---- */
+const FIN_DOC = {nid: "الهوية الوطنية", cert: "الشهادة الثانوية", contract: "العقد", receipt: "السند", other: "أخرى"};
+function finDocsCard(num, acc){
+  const L = acc.docs || [], has = !!(S.finAcc || {})[num];
+  const app = (S.apps || []).find(a => a.num === num && (a.files || []).length);
+  return `<div class="card" style="background:var(--bg)"><h3>📁 ملفات الطالب (${L.length})</h3>
+    <div class="list">${L.map((d, i) => `<div class="item" style="padding:8px 12px;flex-wrap:wrap;gap:6px"><span class="grow"><b>${esc(d.label)}</b> <span class="muted">${esc(d.name || "")} · ${esc(fmtDate(String(d.at || "").slice(0, 10)))}${d.by ? " · " + esc(ROLES[d.by] || d.by) : ""}</span></span>
+      <button class="btn sm" data-fdv="${i}">عرض</button><button class="btn sm danger" data-fdd="${i}">حذف</button></div>`).join("") || `<div class="muted" style="padding:4px 2px">ما فيه ملفات للحين.</div>`}
+    ${app ? app.files.map((f, i) => `<div class="item" style="padding:8px 12px"><span class="grow"><b>${esc(f.label)}</b> <span class="muted">من طلب الالتحاق</span></span><button class="btn sm" data-fda="${i}">عرض</button></div>`).join("") : ""}</div>
+    <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <label class="f" style="width:170px">نوع الملف<select id="fdK">${Object.entries(FIN_DOC).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+      <label class="f" style="width:170px;display:none" id="fdLw">اسم الملف<input type="text" id="fdL" maxlength="60" placeholder="مثل: خطاب جهة العمل"></label>
+      <label class="f grow">الملف: صورة أو PDF (حتى 20 ميجا)<input type="file" id="fdF" accept="image/*,application/pdf,.pdf" multiple></label>
+      <button class="btn sm gold" id="fdUp" ${has ? "" : "disabled"}>⬆️ رفع</button></div>
+    ${has ? "" : `<p class="muted" style="margin:6px 0 0">احفظ الحساب أول، بعدين ترفع الملفات.</p>`}</div>`;
+}
+function finDocsWire(num, acc, s, draw){
+  const view = async m => { const w = window.open("", "_blank"); try { const u = await srvUrl(m, true); if (w) w.location = u; else location.href = u; } catch (e) { console.error(e); if (w) w.close(); toast("تعذّر فتح الملف، تأكد إن سيرفر الملفات شغّال"); } };
+  const save = async (list, msg, det) => { await setDoc(ref("finAccounts/" + num), {docs: list}, {merge: true}); acc.docs = list; S.finAcc[num] = {...S.finAcc[num], docs: list}; logAction(msg, det); };
+  $("#fdK").onchange = () => { $("#fdLw").style.display = $("#fdK").value === "other" ? "" : "none"; };
+  $("#modalBox").querySelectorAll("[data-fdv]").forEach(b => b.onclick = () => { const d = (acc.docs || [])[Number(b.dataset.fdv)]; if (d) view(d.m); });
+  $("#modalBox").querySelectorAll("[data-fda]").forEach(b => b.onclick = () => { const a = (S.apps || []).find(x => x.num === num), f = a && a.files[Number(b.dataset.fda)]; if (f) view(f.m); });
+  $("#modalBox").querySelectorAll("[data-fdd]").forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟"; return; }
+    const l = [...(acc.docs || [])], [x] = l.splice(Number(b.dataset.fdd), 1); b.disabled = true;
+    try { await save(l, "حذف ملف طالب", `${s.name} · ${x.label}`); toast("انحذف الملف"); draw(); } catch (e) { handleWriteErr(e); b.disabled = false; }
+  });
+  $("#fdUp").onclick = async e => {
+    const files = [...($("#fdF").files || [])], k = $("#fdK").value, label = k === "other" ? ($("#fdL").value.trim() || "أخرى") : FIN_DOC[k];
+    if (!files.length) return toast("اختر الملف");
+    if (files.some(f => f.size > SRV_MAX)) return toast("فيه ملف أكبر من 20 ميجا");
+    if (files.some(f => !isPdfFile(f) && !/^image\//.test(f.type || ""))) return toast("الملفات لازم تكون صور أو PDF");
+    e.target.disabled = true; e.target.textContent = "جاري الرفع…";
+    const add = [];
+    try {
+      for (const f of files) {
+        const pdf = isPdfFile(f), big = !pdf && f.size > 4 * 1024 ** 2;
+        const blob = big ? new Blob([dataBytes(await compressImage(f))], {type: "image/jpeg"}) : f;
+        const ext = pdf ? "pdf" : big ? "jpg" : ((f.name || "").split(".").pop() || "jpg").toLowerCase().slice(0, 5);
+        const type = pdf ? "application/pdf" : big ? "image/jpeg" : (f.type || "image/jpeg");
+        add.push({kind: k, label, name: f.name || "", m: await srvPut(blob, `${label} - ${s.name}.${ext}`, type), at: new Date().toISOString(), by: S.adminRole});
+      }
+      await save([...(acc.docs || []), ...add], "رفع ملف طالب", `${s.name} · ${label}${add.length > 1 ? " × " + add.length : ""}`);
+      toast(add.length > 1 ? `انرفعت ${add.length} ملفات` : "انرفع الملف"); draw();
+    } catch (x) { console.error(x); e.target.disabled = false; e.target.textContent = "⬆️ رفع"; if (x && x.code) handleWriteErr(x); else toast("تعذّر رفع الملف، تأكد إن سيرفر الملفات شغّال"); }
+  };
+}
 function openFinAccount(num){ ensureFin();
   const s = S.students[num]; if (!s) return;
   S._modalGroup = null; S._finModal = num;
@@ -8263,6 +8311,7 @@ function openFinAccount(num){ ensureFin();
         <input type="text" id="xL" placeholder="اسم الرسوم" style="width:150px;display:none"><input type="number" id="xA" min="0" placeholder="المبلغ" style="width:110px"><input type="date" id="xD" value="${today()}" style="width:150px">
         <button class="btn sm gold" id="xAdd" ${(S.finAcc || {})[num] ? "" : "disabled"}>+ إضافة</button></div>
     </div>
+    ${finDocsCard(num, acc)}
     <div class="card" style="background:var(--bg)"><h3>تسجيل دفعة</h3>
       <div class="row">
         <label class="f" for="pAmt" style="width:130px">المبلغ<input type="number" id="pAmt" min="0" step="0.01" value="${st.next ? Math.max(0, Math.min(st.remaining, st.overdue || st.next.amount)) : st.remaining || ""}"></label>
@@ -8311,6 +8360,7 @@ function openFinAccount(num){ ensureFin();
       const o = $("#pInstMulti"); o.value = c.map(x => x.dataset.isel).join(","); o.hidden = false; o.textContent = `الأقساط المحددة (${c.length})`; $("#pInst").value = o.value;
       $("#pAmt").value = t; $("#pN").value = c.map(x => x.dataset.ilbl).join(" + ");
       $("#pAmt").closest(".card").scrollIntoView({behavior: "smooth", block: "center"}); toast("المبلغ جاهز، أرفق الإيصال واضغط تسجيل الدفعة"); };
+    finDocsWire(num, acc, s, draw);
     $("#xT").onchange = () => { const o = $("#xT").selectedOptions[0]; $("#xL").style.display = $("#xT").value === "_o" ? "" : "none"; if (o && o.dataset.fee) $("#xA").value = o.dataset.fee; };
     const saveExtras = async (list, msg) => { try { await setDoc(ref("finAccounts/" + num), {extras: list}, {merge: true}); acc.extras = list; S.finAcc[num] = {...S.finAcc[num], extras: list}; logAction(msg, s.name); toast("انحفظ"); draw(); } catch (e) { handleWriteErr(e); } };
     $("#xAdd").onclick = () => { const label = $("#xT").value === "_o" ? $("#xL").value.trim() : $("#xT").value, amount = Number($("#xA").value) || 0; if (!label || amount <= 0) return toast("اختر النوع واكتب المبلغ"); saveExtras([...(acc.extras || []), {label, amount, date: $("#xD").value || today()}], `رسوم إضافية: ${label} ${amount}`); };
