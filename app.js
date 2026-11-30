@@ -8516,7 +8516,7 @@ function finSummary(el){ ensureFin();
       <div class="stat"><div class="n">${SAR(sum("remaining"))}</div><div class="l">المتبقي على الطلاب (كل السنوات)</div></div>
       <div class="stat"><div class="n" style="color:var(--abs)">${SAR(sum("overdue"))}</div><div class="l">متأخر السداد (${rows.filter(r => r.st.status === "late").length} طالب)</div></div>
       ${credits.length ? `<div class="stat" style="cursor:pointer" id="fsCr"><div class="n" style="color:#b54708">${SAR(sum("credit"))}</div><div class="l">مدفوع زيادة عن الرسوم (${credits.length} طالب) · اضغط للأسماء</div></div>` : ""}
-      <div class="stat"><div class="n">${SAR(monthPaid)}</div><div class="l">محصّل هذا الشهر (المبالغ اللي استلمناها)</div></div>
+      <div class="stat" style="cursor:pointer" id="fsMon"><div class="n">${SAR(monthPaid)}</div><div class="l">محصّل هذا الشهر (المبالغ اللي استلمناها) · اضغط للتفاصيل</div></div>
       <div class="stat"><div class="n">${SAR(mDueT)}</div><div class="l">أقساط هذا الشهر</div></div>
       <div class="stat"><div class="n">${SAR(mCov)} · ${pct(mCov, mDueT)}</div><div class="l">المسدد من أقساط هذا الشهر (يشمل المدفوع مقدماً)</div></div>
       ${preRows.length ? `<div class="stat" style="cursor:pointer" id="fsPre"><div class="n" style="color:var(--green)">${SAR(sum("prepaid"))}</div><div class="l">مدفوع مقدماً لأشهر جاية (${preRows.length} طالب) · اضغط للأسماء</div></div>` : ""}
@@ -8524,6 +8524,12 @@ function finSummary(el){ ensureFin();
       <div class="stat"><div class="n" style="color:${monthFlow(m).net < 0 ? "var(--abs)" : "var(--green)"}">${SAR(monthFlow(m).net)}</div><div class="l">صافي هذا الشهر</div></div>
       <div class="stat"><div class="n">${rows.filter(r => r.st.status === "none").length}</div><div class="l">طلاب بدون خطة سداد</div></div>
     </div>
+    <div id="fsMonL" style="display:none;margin-top:10px">${(() => {
+      const L = live.filter(p => (p.date || "").startsWith(m)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || String(b.receiptNo || "").localeCompare(String(a.receiptNo || "")));
+      const byM = {}; L.forEach(p => byM[p.method || "—"] = (byM[p.method || "—"] || 0) + Number(p.amount || 0));
+      const nm = (num, p) => (S.students[num] || {}).name || (p && p.name) || ((S.finAcc || {})[num] || {}).name || "طالب محذوف";
+      return `<p class="muted" style="margin:0 0 6px">${L.length} دفعة من ${new Set(L.map(p => p.num)).size} طالب · ${Object.entries(byM).map(([k, v]) => `${esc(k)}: <b>${SAR(v)}</b>`).join(" · ")} <button class="btn sm" id="fsMonX">تنزيل Excel</button></p>
+        <div class="list">${L.map(p => { const st = (S.students[p.num] && (S.finAcc || {})[p.num]) ? accStatus(S.finAcc[p.num], paysOf(p.num)) : null; return `<div class="item" style="flex-wrap:wrap;gap:6px"><span class="grow">${esc(nm(p.num, p))} <span class="muted">${esc(p.num || "")}</span>${st && st.preN ? ` <span class="pill e">مقدّم ${st.preN}</span>` : ""}</span><span class="muted">${esc(fmtDate(p.date || ""))} · ${esc(p.method || "")}${p.receiptNo ? " · سند " + esc(p.receiptNo) : ""}</span><b>${SAR(p.amount)}</b>${S.students[p.num] ? `<button class="btn sm" data-fsacc="${esc(p.num)}">الحساب</button>` : ""}</div>`; }).join("") || `<div class="muted">ما فيه دفعات هالشهر.</div>`}</div>`; })()}</div>
     <div id="fsPreL" style="display:none;margin-top:10px"><p class="muted" style="margin:0 0 6px">طلاب دفعوا أقساط قبل موعدها. المبلغ انحسب في محصّل الشهر اللي استلمناه فيه، وأقساطهم الجاية تطلع «مدفوع مقدماً» وما ينطالبون فيها.</p>
       <div class="list">${preRows.sort((a, b) => b.st.prepaid - a.st.prepaid).map(r => { const L = r.st.sched.filter(i => i.due > today() && i.st === "paid"), last = L.length ? L[L.length - 1].due : ""; return `<div class="item"><span class="grow">${esc(r.s.name)} <span class="muted">${esc(r.s.num)}</span></span><span class="muted">${r.st.preN} ${r.st.preN === 1 ? "قسط" : "أقساط"} مقدّم${last ? ` · مسدد لين ${esc(fmtDate(last))}` : ""}</span><b style="color:var(--green)">${SAR(r.st.prepaid)}</b><button class="btn sm" data-fsacc="${esc(r.s.num)}">الحساب</button></div>`; }).join("")}</div></div>
     <div id="fsCrL" style="display:none;margin-top:10px"><p class="muted" style="margin:0 0 6px">هذول دفعوا أكثر من رسومهم. غالباً دفعة انسجلت على طالب غلط، أو رسومه ناقصة في حسابه. افتح الحساب وراجعه.</p>
@@ -8537,6 +8543,9 @@ function finSummary(el){ ensureFin();
     return `<div class="tbl"><table><thead><tr><th class="nm">البرنامج</th><th>الطلاب</th><th>قيمة العقود</th><th>المحصّل</th><th>النسبة</th></tr></thead><tbody>${body}</tbody></table></div>`; })() : `<p class="muted" style="margin:0">أضف البرامج ورسومها من "البرامج والرسوم".</p>`}</div>
   <div class="card"><h2>حسب طريقة الدفع</h2>${Object.keys(methods).length ? `<div class="list">${Object.entries(methods).map(([k, v]) => `<div class="item"><span class="grow">${esc(k)}</span><b>${SAR(v)}</b></div>`).join("")}</div>` : `<p class="muted" style="margin:0">ما فيه دفعات بعد.</p>`}</div>`;
   if ($("#fsCr")) $("#fsCr").onclick = () => { const x = $("#fsCrL"); x.style.display = x.style.display === "none" ? "" : "none"; };
+  if ($("#fsMon")) $("#fsMon").onclick = () => { const x = $("#fsMonL"); x.style.display = x.style.display === "none" ? "" : "none"; };
+  if ($("#fsMonX")) $("#fsMonX").onclick = () => { const L = live.filter(p => (p.date || "").startsWith(m)).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    excelDownload(`محصل شهر ${m}`, [{title: "المحصل", rows: [[INST_AR], [`محصّل شهر ${m}`], [], ["التاريخ", "الرقم الأكاديمي", "الاسم", "المبلغ", "الطريقة", "رقم السند", "المرجع", "ملاحظة"], ...L.map(p => [p.date || "", p.num || "", (S.students[p.num] || {}).name || p.name || "", Number(p.amount) || 0, p.method || "", p.receiptNo || "", p.ref || "", p.note || ""]), [], ["", "", "المجموع", Math.round(L.reduce((a, p) => a + Number(p.amount || 0), 0) * 100) / 100]], widths: [12, 14, 28, 12, 14, 10, 18, 30]}]); };
   if ($("#fsPre")) $("#fsPre").onclick = () => { const x = $("#fsPreL"); x.style.display = x.style.display === "none" ? "" : "none"; };
   el.querySelectorAll("[data-fsacc]").forEach(b => b.onclick = () => openFinAccount(b.dataset.fsacc));
 }
