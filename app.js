@@ -6793,7 +6793,7 @@ function printStudentFile(num){ ensureFin(); if (needSec(() => printStudentFile(
   const acc = SEES_FIN() && S.finAcc ? S.finAcc[num] : null;
   if (acc) { const a = accStatus(acc, paysOf(num));
     fin = `<h2>البيانات المالية</h2><div class="info">${row("البرنامج", (((S.finSet || {}).programs || []).find(x => x.id === acc.program) || {}).name || "")}${row("طريقة السداد", PLANS[acc.plan] || "")}${row("صافي الرسوم", SAR(a.net))}${row("المدفوع", SAR(a.paid))}${row("المتبقي", SAR(a.remaining))}${row("الحالة", FST[a.status])}</div>
-    ${a.sched.length ? `<table><thead><tr><th>#</th><th>تاريخ الاستحقاق</th><th>البيان</th><th>المبلغ</th><th>المسدد منه</th><th>الحالة</th></tr></thead><tbody>${a.sched.map((i, k) => `<tr><td>${k + 1}</td><td>${esc(bothDates(i.due))}</td><td class="n">${esc(i.label || "قسط")}</td><td>${SAR(i.amount)}</td><td>${SAR(i.covered)}</td><td>${INST_ST[i.st]}</td></tr>`).join("")}</tbody></table>` : `<p>ما فيه أقساط مجدولة.</p>`}`; }
+    ${a.sched.length ? `<table><thead><tr><th>#</th><th>تاريخ الاستحقاق</th><th>البيان</th><th>المبلغ</th><th>المسدد منه</th><th>الحالة</th></tr></thead><tbody>${a.sched.map((i, k) => `<tr><td>${k + 1}</td><td>${esc(bothDates(i.due))}</td><td class="n">${esc(i.label || "قسط")}</td><td>${SAR(i.amount)}</td><td>${SAR(i.covered)}</td><td>${instSt(i)}</td></tr>`).join("")}</tbody></table>` : `<p>ما فيه أقساط مجدولة.</p>`}`; }
   const html = `<h1>ملف المتدرب</h1>
     <div class="info">${row("الاسم", st.name)}${row("الرقم الأكاديمي", num)}${row("رقم الهوية / الإقامة", p.nid)}${row("تاريخ الميلاد", p.dob ? bothDates(p.dob) : "")}${row("الجنسية", p.nat)}${row("الجنس", GENDER[st.gender] || "")}${row("جوال المتدرب", ph(p.phone))}${row("جوال ولي الأمر", ph(p.gphone))}${row("البريد الإلكتروني", p.email)}${row("المؤهل", p.edu)}${row("المدينة / الحي", p.city)}</div>
     <h2>المقررات المسجل فيها</h2>${gs.length ? `<table><thead><tr><th>#</th><th>المقرر</th><th>المدرب/ة</th><th>نمط الحضور</th></tr></thead><tbody>${gs.map((g, i) => `<tr><td>${i + 1}</td><td class="n">${esc(g.course)}</td><td class="n">${esc(tName(g.trainerId))}</td><td>${esc(g.mode || "—")}</td></tr>`).join("")}</tbody></table>` : `<p>ما هو مسجل في مقررات.</p>`}
@@ -8366,12 +8366,15 @@ function accStatus(acc, pays){
     if (left > 0.0001) pool.push({p, left}); });
   pool.forEach(x => { for (const i of sched) { if (x.left <= 0.0001) break; const a = Math.min(x.left, room(i)); put(i, x.p, a); x.left = Math.round((x.left - a) * 100) / 100; } });
   sched.forEach(i => { i.st = i.covered >= (Number(i.amount) || 0) - 0.999 ? "paid" : i.due <= today() ? "late" : i.covered > 0 ? "part" : "due"; });
-  return {net, paid, remaining, overdue, status, next, sched, credit, due};
+  const pre = sched.filter(i => i.due > today() && i.covered > 0), prepaid = Math.round(pre.reduce((a, i) => a + i.covered, 0) * 100) / 100, preN = pre.filter(i => i.st === "paid").length;
+  return {net, paid, remaining, overdue, status, next, sched, credit, due, prepaid, preN};
 }
 const FST = {none: "بدون خطة", paid: "مسدد", ok: "منتظم", late: "متأخر"};
 const FST_PILL = {none: "", paid: "p", ok: "e", late: "a"};
 const INST_ST = {paid: "مدفوع", late: "متأخر", part: "مدفوع جزئياً", due: "قادم"};
 const INST_PILL = {paid: "p", late: "a", part: "l", due: ""};
+/* an installment fully paid before its date shows as paid in advance */
+const instSt = i => i.st === "paid" && i.due > today() ? "مدفوع مقدماً ✓" : INST_ST[i.st];
 const paysOf = num => (S.pays || []).filter(p => p.num === num);
 
 function adminFinance(el){ ensureFin();
@@ -8486,7 +8489,7 @@ function finHrPay(el){
     try { const v = {status: "paid", paidAt: new Date().toISOString(), paidBy: ROLES[S.adminRole] || S.adminRole}; await setDoc(ref("hrPayroll/" + p.id), v, {merge: true}); Object.assign(p, v); logAction("صرف رواتب الموظفين", `${p.month} · ${SAR(p.total)}`); toast("تم ✓"); render(); } catch (x) { handleWriteErr(x); } });
 }
 function finRows(){ ensureFin();
-  return Object.values(S.students).map(s => { const acc = (S.finAcc || {})[s.num]; return {s, acc, st: acc ? accStatus(acc, paysOf(s.num)) : {net: 0, paid: 0, remaining: 0, overdue: 0, status: "none", credit: 0, due: 0}}; });
+  return Object.values(S.students).map(s => { const acc = (S.finAcc || {})[s.num]; return {s, acc, st: acc ? accStatus(acc, paysOf(s.num)) : {net: 0, paid: 0, remaining: 0, overdue: 0, status: "none", credit: 0, due: 0, prepaid: 0, preN: 0, sched: []}}; });
 }
 function finSummary(el){ ensureFin();
   const rows = finRows(), m = today().slice(0, 7);
@@ -8497,6 +8500,10 @@ function finSummary(el){ ensureFin();
   const monthPaid = live.filter(p => (p.date || "").startsWith(m)).reduce((a, p) => a + Number(p.amount), 0);
   const dueNow = sum("due"), paidOnDue = Math.round(rows.reduce((a, r) => a + Math.min(r.st.paid, r.st.due || 0), 0) * 100) / 100;
   const credits = rows.filter(r => r.st.credit >= 1).sort((a, b) => b.st.credit - a.st.credit);
+  // this month by installment date: what fell due, and how much of it is settled (paid this month or in advance before)
+  const mDue = [], preRows = rows.filter(r => r.st.prepaid >= 1);
+  rows.forEach(r => (r.st.sched || []).forEach(i => { if (String(i.due || "").startsWith(m)) mDue.push(i); }));
+  const mDueT = Math.round(mDue.reduce((a, i) => a + (Number(i.amount) || 0), 0) * 100) / 100, mCov = Math.round(mDue.reduce((a, i) => a + Math.min(i.covered, Number(i.amount) || 0), 0) * 100) / 100;
   const progs = (S.finSet.programs || []).map(pr => { const rs = rows.filter(r => r.acc && r.acc.program === pr.id); return {pr, n: rs.length, net: rs.reduce((a, r) => a + r.st.net, 0), paid: rs.reduce((a, r) => a + r.st.paid, 0)}; });
   const methods = {}; live.forEach(p => methods[p.method] = (methods[p.method] || 0) + Number(p.amount));
   const pct = (a, b) => b ? Math.round(a / b * 100) + "%" : "—";
@@ -8509,11 +8516,16 @@ function finSummary(el){ ensureFin();
       <div class="stat"><div class="n">${SAR(sum("remaining"))}</div><div class="l">المتبقي على الطلاب (كل السنوات)</div></div>
       <div class="stat"><div class="n" style="color:var(--abs)">${SAR(sum("overdue"))}</div><div class="l">متأخر السداد (${rows.filter(r => r.st.status === "late").length} طالب)</div></div>
       ${credits.length ? `<div class="stat" style="cursor:pointer" id="fsCr"><div class="n" style="color:#b54708">${SAR(sum("credit"))}</div><div class="l">مدفوع زيادة عن الرسوم (${credits.length} طالب) · اضغط للأسماء</div></div>` : ""}
-      <div class="stat"><div class="n">${SAR(monthPaid)}</div><div class="l">محصّل هذا الشهر</div></div>
+      <div class="stat"><div class="n">${SAR(monthPaid)}</div><div class="l">محصّل هذا الشهر (المبالغ اللي استلمناها)</div></div>
+      <div class="stat"><div class="n">${SAR(mDueT)}</div><div class="l">أقساط هذا الشهر</div></div>
+      <div class="stat"><div class="n">${SAR(mCov)} · ${pct(mCov, mDueT)}</div><div class="l">المسدد من أقساط هذا الشهر (يشمل المدفوع مقدماً)</div></div>
+      ${preRows.length ? `<div class="stat" style="cursor:pointer" id="fsPre"><div class="n" style="color:var(--green)">${SAR(sum("prepaid"))}</div><div class="l">مدفوع مقدماً لأشهر جاية (${preRows.length} طالب) · اضغط للأسماء</div></div>` : ""}
       <div class="stat"><div class="n">${SAR(monthFlow(m).out)}</div><div class="l">مصروف هذا الشهر</div></div>
       <div class="stat"><div class="n" style="color:${monthFlow(m).net < 0 ? "var(--abs)" : "var(--green)"}">${SAR(monthFlow(m).net)}</div><div class="l">صافي هذا الشهر</div></div>
       <div class="stat"><div class="n">${rows.filter(r => r.st.status === "none").length}</div><div class="l">طلاب بدون خطة سداد</div></div>
     </div>
+    <div id="fsPreL" style="display:none;margin-top:10px"><p class="muted" style="margin:0 0 6px">طلاب دفعوا أقساط قبل موعدها. المبلغ انحسب في محصّل الشهر اللي استلمناه فيه، وأقساطهم الجاية تطلع «مدفوع مقدماً» وما ينطالبون فيها.</p>
+      <div class="list">${preRows.sort((a, b) => b.st.prepaid - a.st.prepaid).map(r => { const L = r.st.sched.filter(i => i.due > today() && i.st === "paid"), last = L.length ? L[L.length - 1].due : ""; return `<div class="item"><span class="grow">${esc(r.s.name)} <span class="muted">${esc(r.s.num)}</span></span><span class="muted">${r.st.preN} ${r.st.preN === 1 ? "قسط" : "أقساط"} مقدّم${last ? ` · مسدد لين ${esc(fmtDate(last))}` : ""}</span><b style="color:var(--green)">${SAR(r.st.prepaid)}</b><button class="btn sm" data-fsacc="${esc(r.s.num)}">الحساب</button></div>`; }).join("")}</div></div>
     <div id="fsCrL" style="display:none;margin-top:10px"><p class="muted" style="margin:0 0 6px">هذول دفعوا أكثر من رسومهم. غالباً دفعة انسجلت على طالب غلط، أو رسومه ناقصة في حسابه. افتح الحساب وراجعه.</p>
       <div class="list">${credits.map(r => `<div class="item"><span class="grow">${esc(r.s.name)} <span class="muted">${esc(r.s.num)}</span></span><span class="muted">الرسوم ${SAR(r.st.net)} · المدفوع ${SAR(r.st.paid)}</span><b style="color:#b54708">+${SAR(r.st.credit)}</b><button class="btn sm" data-fsacc="${esc(r.s.num)}">الحساب</button></div>`).join("")}</div></div></div>
   <div class="card"><h2>حسب البرنامج</h2>${progs.length ? (() => {
@@ -8525,6 +8537,7 @@ function finSummary(el){ ensureFin();
     return `<div class="tbl"><table><thead><tr><th class="nm">البرنامج</th><th>الطلاب</th><th>قيمة العقود</th><th>المحصّل</th><th>النسبة</th></tr></thead><tbody>${body}</tbody></table></div>`; })() : `<p class="muted" style="margin:0">أضف البرامج ورسومها من "البرامج والرسوم".</p>`}</div>
   <div class="card"><h2>حسب طريقة الدفع</h2>${Object.keys(methods).length ? `<div class="list">${Object.entries(methods).map(([k, v]) => `<div class="item"><span class="grow">${esc(k)}</span><b>${SAR(v)}</b></div>`).join("")}</div>` : `<p class="muted" style="margin:0">ما فيه دفعات بعد.</p>`}</div>`;
   if ($("#fsCr")) $("#fsCr").onclick = () => { const x = $("#fsCrL"); x.style.display = x.style.display === "none" ? "" : "none"; };
+  if ($("#fsPre")) $("#fsPre").onclick = () => { const x = $("#fsPreL"); x.style.display = x.style.display === "none" ? "" : "none"; };
   el.querySelectorAll("[data-fsacc]").forEach(b => b.onclick = () => openFinAccount(b.dataset.fsacc));
 }
 
@@ -8543,7 +8556,7 @@ function finAccounts(el){ ensureFin();
     $("#faL").innerHTML = rows.slice(0, 200).map(r => `<div class="item"><div class="grow"><div class="t">${esc(r.s.name)} <span class="muted">${esc(r.s.num)}</span></div>
       <div class="muted">${r.acc ? `${esc(progName(r.acc.program))} · ${PLANS[r.acc.plan] || ""}` : "ما انفتح له حساب"}</div></div>
       ${r.acc && !RO() ? `<span class="row" style="gap:2px;align-items:center" title="يوم السداد الشهري"><span class="muted" style="font-size:12px">يوم</span>${PAY_DAYS.map(d => `<button class="btn sm ${r.acc.payDay === d ? "pri" : ""}" style="min-width:34px;padding:2px 6px" data-pd="${esc(r.s.num)}" data-pdd="${d}">${d}</button>`).join("")}</span>` : r.acc && r.acc.payDay ? `<span class="pill">يوم ${r.acc.payDay}</span>` : ""}
-      ${r.acc ? `<span class="muted">مدفوع ${SAR(r.st.paid)} من ${SAR(r.st.net)}</span>` : ""}<span class="pill ${FST_PILL[r.st.status]}">${FST[r.st.status]}${r.st.overdue ? " · " + SAR(r.st.overdue) : ""}</span>
+      ${r.acc ? `<span class="muted">مدفوع ${SAR(r.st.paid)} من ${SAR(r.st.net)}</span>` : ""}<span class="pill ${FST_PILL[r.st.status]}">${FST[r.st.status]}${r.st.overdue ? " · " + SAR(r.st.overdue) : ""}</span>${r.st.preN ? `<span class="pill e" title="أقساط مدفوعة قبل موعدها">مقدّم ${r.st.preN} ${r.st.preN === 1 ? "قسط" : "أقساط"}</span>` : ""}
       <button class="btn sm ${r.acc ? "" : "gold"}" data-fa="${esc(r.s.num)}">${r.acc ? "فتح" : "فتح حساب"}</button></div>`).join("") || `<div class="card empty">ما فيه نتائج</div>`;
     $("#faL").querySelectorAll("[data-fa]").forEach(b => b.onclick = () => openFinAccount(b.dataset.fa));
     $("#faL").querySelectorAll("[data-pd]").forEach(b => b.onclick = async () => { await setPayDay(b.dataset.pd, Number(b.dataset.pdd)); draw(); });
@@ -8610,7 +8623,7 @@ function openFinAccount(num){ ensureFin();
         <label class="f grow" for="fPar">سجّل عن طريق (للعمولة)<select id="fPar"><option value="">بدون شريك</option>${(S.finSet.partners || []).map(p => `<option value="${esc(p.id)}" ${acc.partner === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
       </div>
       <div class="tbl" style="margin-top:10px"><table><thead><tr><th title="حدد أكثر من قسط وسجّلهم بدفعة وحدة">دفع</th><th>القسط</th><th>الاستحقاق (تقدر تغيّره)</th><th>المبلغ</th><th>الحالة</th><th>الإيصال</th></tr></thead><tbody>
-        ${st.sched.map((i, k) => i.xi !== undefined ? `<tr>${selCell(i)}<td>${esc(i.label)}</td><td>${dH(i.due)}</td><td>${SAR(i.amount)}</td><td><span class="pill ${INST_PILL[i.st]}">${INST_ST[i.st]}</span></td><td>${instCell(i, k)}</td></tr>` : `<tr>${selCell(i)}<td><b>${esc(instName(i, st.sched))}</b></td><td><input type="date" data-idue="${i.ix}" value="${esc(i.due)}" style="width:150px;padding:4px"></td><td><input type="number" data-iamt="${i.ix}" value="${i.amount}" style="width:110px;padding:4px"></td><td><span class="pill ${INST_PILL[i.st]}">${INST_ST[i.st]}</span></td><td>${instCell(i, k)}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">اضغط "توليد الجدول"</td></tr>`}
+        ${st.sched.map((i, k) => i.xi !== undefined ? `<tr>${selCell(i)}<td>${esc(i.label)}</td><td>${dH(i.due)}</td><td>${SAR(i.amount)}</td><td><span class="pill ${INST_PILL[i.st]}">${instSt(i)}</span></td><td>${instCell(i, k)}</td></tr>` : `<tr>${selCell(i)}<td><b>${esc(instName(i, st.sched))}</b></td><td><input type="date" data-idue="${i.ix}" value="${esc(i.due)}" style="width:150px;padding:4px"></td><td><input type="number" data-iamt="${i.ix}" value="${i.amount}" style="width:110px;padding:4px"></td><td><span class="pill ${INST_PILL[i.st]}">${instSt(i)}</span></td><td>${instCell(i, k)}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">اضغط "توليد الجدول"</td></tr>`}
       </tbody></table></div>
       <div class="row" id="iSelBar" style="margin-top:8px;display:none;gap:8px;align-items:center;background:#fff8e6;border:1px solid var(--gold);border-radius:10px;padding:8px 12px"><span class="grow" id="iSelT"></span><button class="btn sm gold" id="iSelPay">تسجيل دفعة للأقساط المحددة</button></div>
       <div class="row" style="margin-top:10px"><button class="btn pri" id="fSave">حفظ الحساب</button><span class="muted" id="fChk"></span></div>
@@ -8792,7 +8805,7 @@ function statementHTML(s, acc, st, pays){
   return `<h1>كشف حساب متدرب</h1>
   <div class="info"><div><b>الاسم:</b> ${esc(s.name)}</div><div><b>الرقم الأكاديمي:</b> ${esc(s.num)}</div><div><b>طريقة السداد:</b> ${PLANS[acc.plan] || ""}</div><div><b>الرسوم:</b> ${SAR(acc.fee)}${acc.discount ? ` · خصم ${SAR(acc.discount)}${acc.discountNote ? " (" + esc(acc.discountNote) + ")" : ""}` : ""}</div></div>
   <table><thead><tr><th>الصافي</th><th>المدفوع</th><th>المتبقي</th><th>المتأخر</th></tr></thead><tbody><tr><td>${SAR(st.net)}</td><td>${SAR(st.paid)}</td><td>${SAR(st.remaining)}</td><td>${SAR(st.overdue)}</td></tr></tbody></table>
-  <h3 style="color:#1F5136">جدول الدفعات</h3><table><thead><tr><th>#</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th></tr></thead><tbody>${st.sched.map((i, k) => `<tr><td>${i.label ? esc(i.label) : k + 1}</td><td>${dH(i.due)}</td><td>${SAR(i.amount)}</td><td>${INST_ST[i.st]}</td></tr>`).join("")}</tbody></table>
+  <h3 style="color:#1F5136">جدول الدفعات</h3><table><thead><tr><th>#</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th></tr></thead><tbody>${st.sched.map((i, k) => `<tr><td>${i.label ? esc(i.label) : k + 1}</td><td>${dH(i.due)}</td><td>${SAR(i.amount)}</td><td>${instSt(i)}</td></tr>`).join("")}</tbody></table>
   <h3 style="color:#1F5136">الدفعات المستلمة</h3><table><thead><tr><th>السند</th><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th></tr></thead><tbody>${pays.filter(p => !p.void).map(p => `<tr><td>${esc(p.receiptNo)}</td><td>${dH(p.date)}</td><td>${SAR(p.amount)}</td><td>${esc(p.method)}</td></tr>`).join("") || `<tr><td colspan="4">ما فيه دفعات</td></tr>`}</tbody></table>
   <div class="sig">${sigSlot("المالية", "finance")}${sigSlot("الختم", "", true)}</div>`;
 }
@@ -9445,7 +9458,7 @@ function studentFin(el){
     <div class="stats"><div class="stat"><div class="n">${SAR(st.net)}</div><div class="l">الرسوم</div></div><div class="stat"><div class="n">${SAR(st.paid)}</div><div class="l">المدفوع</div></div><div class="stat"><div class="n">${SAR(st.remaining)}</div><div class="l">المتبقي</div></div><div class="stat"><div class="n" style="color:${st.overdue ? "var(--abs)" : "inherit"}">${SAR(st.overdue)}</div><div class="l">متأخر</div></div></div>
     ${st.next ? `<div class="notice" style="margin-top:10px">الدفعة القادمة: <b>${SAR(st.next.amount)}</b> بتاريخ ${esc(fmtDate(st.next.due))}</div>` : ""}
 </div>
-  <div class="card"><h2>جدول الدفعات</h2><div class="tbl"><table><thead><tr><th>#</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th></tr></thead><tbody>${st.sched.map((i, k) => `<tr><td>${i.label ? esc(i.label) : k + 1}</td><td>${dH(i.due)}</td><td>${SAR(i.amount)}</td><td><span class="pill ${INST_PILL[i.st]}">${INST_ST[i.st]}</span></td></tr>`).join("")}</tbody></table></div></div>
+  <div class="card"><h2>جدول الدفعات</h2><div class="tbl"><table><thead><tr><th>#</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th></tr></thead><tbody>${st.sched.map((i, k) => `<tr><td>${i.label ? esc(i.label) : k + 1}</td><td>${dH(i.due)}</td><td>${SAR(i.amount)}</td><td><span class="pill ${INST_PILL[i.st]}">${instSt(i)}</span></td></tr>`).join("")}</tbody></table></div></div>
   <div class="card"><h2>السندات</h2><div class="list">${pays.map(p => `<div class="item"><div class="grow"><div class="t">${SAR(p.amount)}</div><div class="muted">سند ${esc(p.receiptNo)} · ${dH(p.date)} · ${esc(p.method)}</div></div><button class="btn sm" data-myrc="${esc(p.id)}">طباعة</button></div>`).join("") || `<span class="muted">ما فيه دفعات</span>`}</div></div>`;
   el.querySelectorAll("[data-myrc]").forEach(b => b.onclick = () => { const p = pays.find(x => x.id === b.dataset.myrc); const w = openPrint(); fillPrintFin(w, `سند قبض ${p.receiptNo}`, [{html: receiptHTML(p, acc, S.myPay || [])}]); });
 }
