@@ -8724,6 +8724,56 @@ function finLateRows(rows){
   return rows.filter(r => r.st.status === "late").map(r => { const L = (r.st.sched || []).filter(i => i.st === "late"); const pr = progOfAcc(r.acc);
     return {...r, lateN: L.length, oldest: L.length ? L[0].due : "", prog: pr ? pr.name : "", phone: (r.acc && r.acc.phone) || r.s.phone || ""}; }).sort((a, b) => b.st.overdue - a.st.overdue);
 }
+/* one printable list for any summary card: info lines, a table split into pages, a total row */
+function printFinList(title, info, head, rows, total, land){
+  const per = land ? 24 : 32, pages = [];
+  if (!rows.length) rows = [[`<td colspan="${head.length}">لا يوجد</td>`]];
+  for (let i = 0; i < rows.length; i += per) {
+    const last = i + per >= rows.length;
+    pages.push({html: `${i ? "" : `<h1>${esc(title)}</h1><div class="info">${info.map(([k, v]) => `<div><b>${esc(k)}:</b> ${v}</div>`).join("")}</div>`}
+      <table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.slice(i, i + per).map(r => `<tr>${r.join("")}</tr>`).join("")}${last && total ? total : ""}</tbody></table>
+      ${last ? `<div class="sig"><div>إعداد: المالية</div><div>اعتماد: المدير التنفيذي</div></div>` : ""}`});
+  }
+  printFrame(title, pages, land, "المالية");
+}
+const tdN = v => `<td class="n">${esc(v ?? "")}</td>`, tdC = v => `<td>${esc(v ?? "")}</td>`;
+const stuNm = (num, p) => (S.students[num] || {}).name || (p && p.name) || ((S.finAcc || {})[num] || {}).name || "طالب محذوف";
+function printMonthPaid(m){
+  const L = (S.pays || []).filter(p => !p.void && (p.date || "").startsWith(m)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || String(a.receiptNo || "").localeCompare(String(b.receiptNo || "")));
+  const tot = sumAmt(L), byM = {}; L.forEach(p => byM[p.method || "—"] = (byM[p.method || "—"] || 0) + Number(p.amount || 0));
+  printFinList(`محصّل شهر ${m}`, [["عدد الدفعات", L.length], ["عدد الطلاب", new Set(L.map(p => p.num)).size], ["الإجمالي", SAR(tot)], ["حسب الطريقة", Object.entries(byM).map(([k, v]) => `${esc(k)}: ${SAR(v)}`).join(" · ")]],
+    ["#", "التاريخ", "الرقم", "الاسم", "الطريقة", "رقم السند", "المبلغ"],
+    L.map((p, i) => [tdC(i + 1), tdC(p.date), tdC(p.num), tdN(stuNm(p.num, p)), tdC(p.method), tdC(p.receiptNo), `<td><b>${SAR(p.amount)}</b></td>`]),
+    `<tr><td colspan="6" class="n"><b>المجموع</b></td><td><b>${SAR(tot)}</b></td></tr>`, true);
+}
+function printMonthNet(m){
+  const f = monthFlow(m), rows = [], sec = (name, L, map) => { if (!L.length) return; rows.push([`<td colspan="5" class="n" style="background:#EEF3EF;font-weight:700">${esc(name)} (${L.length})</td>`]); L.forEach(x => rows.push(map(x))); };
+  sec("الإيرادات: دفعات الطلاب", [...f.inc].sort((a, b) => (a.date || "").localeCompare(b.date || "")), p => [tdC(p.date), tdN(stuNm(p.num, p)), tdN(`${p.method || ""}${p.receiptNo ? " · سند " + p.receiptNo : ""}`), `<td class="k-p">${SAR(p.amount)}</td>`, tdC("")]);
+  sec("المصروفات", [...f.exp].sort((a, b) => (a.date || "").localeCompare(b.date || "")), x => [tdC(x.date), tdN(x.category), tdN(`${x.desc || ""}${x.ref ? " · " + x.ref : ""}`), tdC(""), `<td class="k-a">${SAR(x.amount)}</td>`]);
+  sec("رواتب المدربين", f.sal, x => [tdC(x.paidDate), tdN(x.name), tdN(x.method), tdC(""), `<td class="k-a">${SAR(x.net)}</td>`]);
+  sec("عمولات الشركاء", f.com, x => [tdC(x.date), tdN(x.name), tdN(x.method), tdC(""), `<td class="k-a">${SAR(x.amount)}</td>`]);
+  printFinList(`صافي شهر ${m}`, [["الإيرادات", SAR(f.income)], ["المصروفات", SAR(f.expT)], ["رواتب المدربين", SAR(f.salT)], ["العمولات", SAR(f.comT)], ["إجمالي الخارج", SAR(f.out)], ["الصافي", `<b style="color:${f.net < 0 ? "#B3261E" : "#1E7B46"}">${SAR(f.net)}</b>`]],
+    ["التاريخ", "البند / الاسم", "التفاصيل", "داخل", "خارج"], rows,
+    `<tr><td colspan="3" class="n"><b>المجموع</b></td><td class="k-p">${SAR(f.income)}</td><td class="k-a">${SAR(f.out)}</td></tr><tr><td colspan="3" class="n"><b>الصافي</b></td><td colspan="2"><b>${SAR(f.net)}</b></td></tr>`, true);
+}
+function printPreList(L){
+  const tot = Math.round(L.reduce((a, r) => a + r.st.prepaid, 0) * 100) / 100;
+  printFinList("كشف المدفوع مقدماً", [["عدد الطلاب", L.length], ["إجمالي المدفوع مقدماً", SAR(tot)], ["حتى تاريخ", esc(bothDates(today()))]],
+    ["#", "الرقم", "الاسم", "البرنامج", "أقساط مقدّمة", "مسدد لين", "المبلغ المقدّم", "المتبقي الكلي"],
+    L.map((r, i) => { const P = r.st.sched.filter(x => x.due > today() && x.st === "paid"), pr = progOfAcc(r.acc); return [tdC(i + 1), tdC(r.s.num), tdN(r.s.name), tdN(pr ? pr.name : "—"), tdC(r.st.preN), tdC(P.length ? greg(P[P.length - 1].due) : "—"), `<td class="k-p">${SAR(r.st.prepaid)}</td>`, tdC(SAR(r.st.remaining))]; }),
+    `<tr><td colspan="6" class="n"><b>المجموع</b></td><td class="k-p">${SAR(tot)}</td><td></td></tr>`, true);
+}
+function printCreditList(L){
+  const tot = Math.round(L.reduce((a, r) => a + r.st.credit, 0) * 100) / 100;
+  printFinList("كشف المدفوع زيادة عن الرسوم", [["عدد الطلاب", L.length], ["الإجمالي", SAR(tot)], ["حتى تاريخ", esc(bothDates(today()))]],
+    ["#", "الرقم", "الاسم", "الرسوم", "المدفوع", "الزيادة"],
+    L.map((r, i) => [tdC(i + 1), tdC(r.s.num), tdN(r.s.name), tdC(SAR(r.st.net)), tdC(SAR(r.st.paid)), `<td class="k-l">+${SAR(r.st.credit)}</td>`]),
+    `<tr><td colspan="5" class="n"><b>المجموع</b></td><td><b>${SAR(tot)}</b></td></tr>`, false);
+}
+function printNoPlan(L){
+  printFinList("طلاب بدون خطة سداد", [["العدد", L.length], ["حتى تاريخ", esc(bothDates(today()))]], ["#", "الرقم", "الاسم", "الحالة"],
+    L.map((r, i) => [tdC(i + 1), tdC(r.s.num), tdN(r.s.name), tdC(r.acc ? "حساب بدون رسوم أو أقساط" : "ما انفتح له حساب مالي")]), "", false);
+}
 function printLateList(L){
   const tot = Math.round(L.reduce((a, r) => a + r.st.overdue, 0) * 100) / 100, per = 24, pages = [];
   for (let i = 0; i < L.length; i += per) {
@@ -8761,14 +8811,14 @@ function finSummary(el){ ensureFin();
       <div class="stat"><div class="n">${pct(paidOnDue, dueNow)}</div><div class="l">نسبة التحصيل من المستحق</div></div>
       <div class="stat"><div class="n">${SAR(sum("remaining"))}</div><div class="l">المتبقي على الطلاب (كل السنوات)</div></div>
       <div class="stat" style="cursor:pointer" id="fsLate"><div class="n" style="color:var(--abs)">${SAR(sum("overdue"))}</div><div class="l">متأخر السداد (${lateRows.length} طالب) · اضغط للأسماء</div>${lateRows.length ? `<button class="btn sm" id="fsLateP" style="margin-top:6px">🖨 طباعة الكشف</button>` : ""}</div>
-      ${credits.length ? `<div class="stat" style="cursor:pointer" id="fsCr"><div class="n" style="color:#b54708">${SAR(sum("credit"))}</div><div class="l">مدفوع زيادة عن الرسوم (${credits.length} طالب) · اضغط للأسماء</div></div>` : ""}
-      <div class="stat" style="cursor:pointer" id="fsMon"><div class="n">${SAR(monthPaid)}</div><div class="l">محصّل هذا الشهر (المبالغ اللي استلمناها) · اضغط للتفاصيل</div></div>
+      ${credits.length ? `<div class="stat" style="cursor:pointer" id="fsCr"><div class="n" style="color:#b54708">${SAR(sum("credit"))}</div><div class="l">مدفوع زيادة عن الرسوم (${credits.length} طالب) · اضغط للأسماء</div><button class="btn sm" data-fsp="cr" style="margin-top:6px">🖨 طباعة الكشف</button></div>` : ""}
+      <div class="stat" style="cursor:pointer" id="fsMon"><div class="n">${SAR(monthPaid)}</div><div class="l">محصّل هذا الشهر (المبالغ اللي استلمناها) · اضغط للتفاصيل</div><button class="btn sm" data-fsp="mon" style="margin-top:6px">🖨 طباعة الكشف</button></div>
       <div class="stat"><div class="n">${SAR(mDueT)}</div><div class="l">أقساط هذا الشهر</div></div>
       <div class="stat"><div class="n">${SAR(mCov)} · ${pct(mCov, mDueT)}</div><div class="l">المسدد من أقساط هذا الشهر (يشمل المدفوع مقدماً)</div></div>
-      ${preRows.length ? `<div class="stat" style="cursor:pointer" id="fsPre"><div class="n" style="color:var(--green)">${SAR(sum("prepaid"))}</div><div class="l">مدفوع مقدماً لأشهر جاية (${preRows.length} طالب) · اضغط للأسماء</div></div>` : ""}
+      ${preRows.length ? `<div class="stat" style="cursor:pointer" id="fsPre"><div class="n" style="color:var(--green)">${SAR(sum("prepaid"))}</div><div class="l">مدفوع مقدماً لأشهر جاية (${preRows.length} طالب) · اضغط للأسماء</div><button class="btn sm" data-fsp="pre" style="margin-top:6px">🖨 طباعة الكشف</button></div>` : ""}
       <div class="stat"><div class="n">${SAR(monthFlow(m).out)}</div><div class="l">مصروف هذا الشهر</div></div>
-      <div class="stat"><div class="n" style="color:${monthFlow(m).net < 0 ? "var(--abs)" : "var(--green)"}">${SAR(monthFlow(m).net)}</div><div class="l">صافي هذا الشهر</div></div>
-      <div class="stat"><div class="n">${rows.filter(r => r.st.status === "none").length}</div><div class="l">طلاب بدون خطة سداد</div></div>
+      <div class="stat"><div class="n" style="color:${monthFlow(m).net < 0 ? "var(--abs)" : "var(--green)"}">${SAR(monthFlow(m).net)}</div><div class="l">صافي هذا الشهر</div><button class="btn sm" data-fsp="net" style="margin-top:6px">🖨 طباعة الكشف</button></div>
+      <div class="stat"><div class="n">${rows.filter(r => r.st.status === "none").length}</div><div class="l">طلاب بدون خطة سداد</div><button class="btn sm" data-fsp="none" style="margin-top:6px">🖨 طباعة الكشف</button></div>
     </div>
     <div id="fsMonL" style="display:none;margin-top:10px">${(() => {
       const L = live.filter(p => (p.date || "").startsWith(m)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || String(b.receiptNo || "").localeCompare(String(a.receiptNo || "")));
@@ -8795,6 +8845,9 @@ function finSummary(el){ ensureFin();
   if ($("#fsMonX")) $("#fsMonX").onclick = () => { const L = live.filter(p => (p.date || "").startsWith(m)).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
     excelDownload(`محصل شهر ${m}`, [{title: "المحصل", rows: [[INST_AR], [`محصّل شهر ${m}`], [], ["التاريخ", "الرقم الأكاديمي", "الاسم", "المبلغ", "الطريقة", "رقم السند", "المرجع", "ملاحظة"], ...L.map(p => [p.date || "", p.num || "", (S.students[p.num] || {}).name || p.name || "", Number(p.amount) || 0, p.method || "", p.receiptNo || "", p.ref || "", p.note || ""]), [], ["", "", "المجموع", Math.round(L.reduce((a, p) => a + Number(p.amount || 0), 0) * 100) / 100]], widths: [12, 14, 28, 12, 14, 10, 18, 30]}]); };
   if ($("#fsPre")) $("#fsPre").onclick = () => { const x = $("#fsPreL"); x.style.display = x.style.display === "none" ? "" : "none"; };
+  el.querySelectorAll("[data-fsp]").forEach(b => b.onclick = e => { e.stopPropagation(); const k = b.dataset.fsp;
+    if (k === "mon") printMonthPaid(m); else if (k === "net") printMonthNet(m); else if (k === "pre") printPreList([...preRows].sort((a, c) => c.st.prepaid - a.st.prepaid));
+    else if (k === "cr") printCreditList(credits); else if (k === "none") printNoPlan(rows.filter(r => r.st.status === "none").sort((a, c) => a.s.num.localeCompare(c.s.num))); });
   if ($("#fsLate")) $("#fsLate").onclick = () => { const x = $("#fsLateL"); x.style.display = x.style.display === "none" ? "" : "none"; };
   ["#fsLateP", "#fsLateP2"].forEach(k => { if ($(k)) $(k).onclick = e => { e.stopPropagation(); printLateList(lateRows); }; });
   if ($("#fsLateX")) $("#fsLateX").onclick = () => excelDownload(`المتأخرين عن السداد ${today()}`, [{title: "المتأخرين", rows: [[INST_AR], [`كشف المتأخرين عن السداد · ${today()}`], [], ["#", "الرقم الأكاديمي", "الاسم", "البرنامج", "الجوال", "الأقساط المتأخرة", "أقدم قسط متأخر", "المتأخر", "المدفوع", "قيمة العقد", "المتبقي"],
