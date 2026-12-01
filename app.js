@@ -1897,7 +1897,8 @@ function appModal(id){ ensureFin();
     </div>
     ${a.notes ? `<p style="white-space:pre-wrap;margin:8px 0"><span class="muted">ملاحظات المتقدم:</span> ${esc(a.notes)}</p>` : ""}
     <div class="card" style="padding:10px"><b>📎 المستندات</b>${appReqDocs().length ? `<span class="muted" style="font-size:13px"> · المطلوب: ${appReqDocs().map(k => (a.files || []).some(f => f.kind === k) ? "✓ " + APP_DOC[k] : `<span style="color:var(--abs)">✗ ${APP_DOC[k]}</span>`).join("، ")}</span>` : ""}
-      <div style="margin-top:6px">${(a.files || []).map((f, i) => `<button class="btn sm" data-apf="${i}">📎 ${esc(f.label || "مرفق")}</button>`).join(" ") || `<span class="muted">ما فيه مرفقات</span>`}</div>
+      <div style="margin-top:6px">${(a.files || []).map((f, i) => `<button class="btn sm" data-apf="${i}">📎 ${esc(f.label || "مرفق")}</button>`).join(" ") || `<span class="muted">ما فيه مرفقات</span>`}${aiOn() && (a.files || []).some(f => ["id", "cert"].includes(f.kind)) ? ` <button class="btn sm gold" id="apAi">✨ مطابقة المستندات مع الطلب</button>` : ""}</div>
+      <div id="apAiOut"></div>
       ${(a.docsReq || []).length ? `<div class="muted" style="margin-top:6px">⏳ طُلب من المتقدم: ${a.docsReq.map(k => APP_DOC[k]).join("، ")}</div>` : ""}
       ${appCan("admission") && APP_OPEN.includes(st) ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center"><select id="apDk" style="width:auto">${Object.entries(APP_DOC).map(([k, v]) => `<option value="${k}" ${miss[0] === k ? "selected" : ""}>${v}</option>`).join("")}</select><label class="btn sm" for="apDf" style="cursor:pointer">+ رفع مستند</label><input type="file" id="apDf" accept="image/*,application/pdf" style="display:none">
         <button class="btn sm gold" id="apReqDocs">📩 طلب استكمال من المتقدم</button></div>` : ""}</div>
@@ -1939,6 +1940,7 @@ function appModal(id){ ensureFin();
   $("#modal").classList.add("on");
   const B = $("#modalBox"), on = (sel, fn) => { const x = $(sel); if (x) x.onclick = fn; };
   on("#apX", () => { S._appOpen = null; S._apGroups = null; closeModal(); });
+  if (B.querySelector("#apAi")) B.querySelector("#apAi").onclick = e => aiMatchDocs(a, e.target, B.querySelector("#apAiOut"));
   B.querySelectorAll("[data-apf]").forEach(b => b.onclick = async () => { const f = a.files[Number(b.dataset.apf)]; b.disabled = true; try { await srvOpen(f.m); } catch (e) { console.error(e); toast("تعذّر فتح الملف، تأكد إن السيرفر شغّال"); } b.disabled = false; });
   on("#apFirstImg", async () => { try { if (isSrv(first.img)) await srvOpen(first.img); else { const w = window.open(); if (w) w.document.write(`<iframe src="${first.img}" style="border:0;width:100%;height:100vh"></iframe>`); } } catch { toast("تعذّر فتح الإيصال"); } });
   on("#apLogin", async () => { const t = await waText(a.num, "login"); window.open(appWa(a, t), "_blank", "noopener"); });
@@ -2443,6 +2445,7 @@ function renderFab(){
 }
 document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("[data-policy]"); if (!a) return; e.preventDefault(); S.policy = true; history.pushState(null, "", "?policy"); render(); window.scrollTo(0, 0); });
 window.addEventListener("popstate", () => { S.policy = new URLSearchParams(location.search).has("policy"); render(); });
+if (typeof MutationObserver !== "undefined") { let aiT = 0; new MutationObserver(() => { clearTimeout(aiT); aiT = setTimeout(() => aiDecorate(), 120); }).observe(document.documentElement, {childList: true, subtree: true}); }
 function render(){
   if (!configured) return;
   renderTop(); renderFab();
@@ -7991,8 +7994,9 @@ async function weeklyTab(el){
   const n0 = v => Number(v || 0).toLocaleString("en-US");
   el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">التقرير الأسبوعي</h2>
       <div class="row" style="gap:6px">${W.length ? `<select id="wkSel" style="width:auto">${W.map(x => `<option value="${esc(x.id)}" ${w && x.id === w.id ? "selected" : ""}>${esc(x.from)} → ${esc(x.to)}</option>`).join("")}</select>` : ""}
-        <button class="btn sm" id="wkNow">إنشاء تقرير الحين</button>${w ? `<button class="btn sm" id="wkX">Excel</button><button class="btn sm" id="wkP">طباعة</button>` : ""}</div></div>
+        <button class="btn sm" id="wkNow">إنشاء تقرير الحين</button>${w ? `<button class="btn sm" id="wkX">Excel</button><button class="btn sm" id="wkP">طباعة</button>${aiOn() ? `<button class="btn sm gold" id="wkAi">✨ ملخص ذكي</button>` : ""}` : ""}</div></div>
       <p class="muted" style="margin:6px 0 0">ينسحب تلقائياً كل خميس الساعة 8 مساءً: كل اللي سوّته الإدارات خلال الأسبوع، ويوصلك إشعار.</p></div>
+    ${w && (S._wkAi || {})[w.id] ? `<div class="card" style="border-right:4px solid var(--gold)"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">✨ ملخص ذكي</h3><span class="muted" style="font-size:12px">مقترح آلي من أرقام التقرير، راجعه</span></div><div style="white-space:pre-wrap;line-height:1.9;margin-top:6px">${esc(S._wkAi[w.id])}</div></div>` : ""}
     ${!w ? `<div class="card empty">للحين ما انعمل تقرير. أول واحد يجي الخميس، أو اضغط «إنشاء تقرير الحين».</div>` : `<div id="wkBody">
     <div class="card"><h3 style="margin-top:0">الأسبوع ${esc(w.from)} → ${esc(w.to)}</h3><div class="stats">
       <div class="stat"><div class="n">${n0(w.total)}</div><div class="l">عملية للإدارات</div></div>
@@ -8020,6 +8024,9 @@ async function weeklyTab(el){
     catch (x) { console.error(x); toast(x.message === "old" ? "حدّث worker في Cloudflare لآخر نسخة" : "تعذّر إنشاء التقرير"); e.target.disabled = false; }
   };
   if (!w) return;
+  if ($("#wkAi")) $("#wkAi").onclick = async e => { e.target.disabled = true; e.target.textContent = "⏳ جاري الكتابة…";
+    try { const {id, ...data} = w; const j = await aiAsk({task: "weekly", data}); S._wkAi = {...(S._wkAi || {}), [w.id]: j.text}; render(); }
+    catch { e.target.disabled = false; e.target.textContent = "✨ ملخص ذكي"; } };
   $("#wkP").onclick = () => { const p = openPrint(); if (!p) return; p.document.write(`<html dir="rtl"><head><meta charset="utf-8"><title>التقرير الأسبوعي ${esc(w.to)}</title><style>body{font-family:system-ui,Tahoma;padding:20px}details{display:block}summary{font-size:1.1em;margin:14px 0 6px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{border:1px solid #ccc;padding:4px}.stats{display:flex;flex-wrap:wrap;gap:10px}.stat{border:1px solid #ddd;border-radius:8px;padding:8px;min-width:120px}.n{font-size:1.3em;font-weight:700}.pill{display:inline-block;border:1px solid #ccc;border-radius:20px;padding:2px 8px;margin:2px;font-size:12px}</style></head><body><h1>معهد أسس — التقرير الأسبوعي</h1>${$("#wkBody").innerHTML.replace(/<details/g, "<details open")}</body></html>`); p.document.close(); setTimeout(() => p.print(), 400); };
   $("#wkX").onclick = async () => {
     const rows = [["الإدارة", "الوقت", "مين", "العملية", "التفاصيل"]]; (w.depts || []).forEach(d => (d.last || []).forEach(l => rows.push([d.name, fmtIso(l.at), l.who, l.action, l.details])));
@@ -8723,6 +8730,71 @@ function finRows(){ ensureFin();
 function finLateRows(rows){
   return rows.filter(r => r.st.status === "late").map(r => { const L = (r.st.sched || []).filter(i => i.st === "late"); const pr = progOfAcc(r.acc);
     return {...r, lateN: L.length, oldest: L.length ? L[0].due : "", prog: pr ? pr.name : "", phone: (r.acc && r.acc.phone) || r.s.phone || ""}; }).sort((a, b) => b.st.overdue - a.st.overdue);
+}
+/* ---------- ✨ writing assistant: Claude through the worker (/ai). Staff only; every result is a suggestion the employee reviews. ---------- */
+const aiOn = () => S.role === "admin" && S.adminRole !== "auditor" && !!(S.site || {}).pushUrl && (S.site || {}).ai !== false;
+const aiErr = e => e.status === 503 ? "المساعد مو مفعّل للحين: مفتاح Claude ما انحط في Cloudflare" : e.status === 404 ? "حدّث worker في Cloudflare لآخر نسخة" : e.status === 429 ? "وصلت الحد اليومي للمساعد، يتجدد بكرا" : e.status === 403 ? "المساعد للموظفين فقط" : e.message === "ai" ? "خدمة الذكاء الاصطناعي ما ردّت، جرّب بعد شوي" : "تعذّر تشغيل المساعد";
+async function aiAsk(body){ try { return await pushApi("/ai", body); } catch (e) { console.error(e); toast(aiErr(e), 1); throw e; } }
+const AI_TA = [[/^crBody$/, "draft", () => ({kind: ({out: "خطاب رسمي صادر لجهة خارجية", circ: "تعميم داخلي", in: "ملخص خطاب وارد"})[(S._corrF || {}).kind] || "خطاب رسمي", subject: ($("#crS") || {}).value, to: ($("#crP") || {}).value})],
+  [/^drv_/, "draft", () => ({kind: "مراسلة داخلية بين إدارات المعهد", subject: ($("#drv_title") || {}).value})],
+  [/^mcT$/, "draft", () => ({kind: "بريد إلكتروني رسمي", subject: ($("#mcS") || {}).value, to: ($("#mcTo") || {}).value})],
+  [/^aText$/, "draft", () => ({kind: "إعلان قصير للمتدربين في البوابة"})],
+  [/^nX$/, "draft", () => ({kind: "إشعار للموظفين (يمكن أن يحتوي {الاسم})"})],
+  [/^arr-/, "reply", ta => { const id = ta.id.slice(4), r = (S.aReqs || []).find(x => x.id === id) || {}; return {name: (S.students[r.num] || {}).name || r.name, cat: r.cat, text: r.text}; }]];
+function aiDecorate(root){
+  if (!aiOn()) return;
+  (root || document).querySelectorAll("textarea[id]:not([data-aiok])").forEach(ta => {
+    const hit = AI_TA.find(([re]) => re.test(ta.id)); if (!hit) return;
+    ta.dataset.aiok = 1; const b = document.createElement("button"); b.type = "button"; b.className = "btn sm"; b.style.cssText = "margin-top:4px";
+    b.textContent = hit[1] === "reply" ? "✨ اقترح رد" : "✨ مساعد الصياغة"; b.onclick = () => aiPanel(ta, hit[1], hit[2]);
+    ta.insertAdjacentElement("afterend", b);
+  });
+}
+function aiPanel(ta, task, ctxOf){
+  const old = $("#aiPop"); if (old) old.remove();
+  const P = document.createElement("div"); P.id = "aiPop";
+  P.style.cssText = "position:fixed;inset-inline:12px;bottom:12px;max-width:640px;margin-inline:auto;z-index:9999;background:var(--card,#fff);border:2px solid var(--gold);border-radius:16px;padding:14px;box-shadow:0 10px 40px rgba(0,0,0,.25);max-height:80vh;overflow:auto";
+  const modes = task === "reply" ? [["reply", "✨ اقترح رد"]] : [["write", "اكتب من النقاط"], ["improve", "حسّن الصياغة"], ["shorter", "اختصر"], ["fix", "صحّح الإملاء"], ["en", "ترجم للإنجليزية"]];
+  P.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><b>✨ ${task === "reply" ? "اقتراح رد" : "مساعد الصياغة"}</b><button class="btn sm" id="aiX">إغلاق</button></div>
+    <p class="muted" style="margin:4px 0 8px;font-size:13px">${task === "reply" ? "يقترح رداً من نص الطلب. عدّله قبل الإرسال." : "اكتب النقاط أو المسودة في الخانة، واختر وش تبي. النتيجة اقتراح تراجعه قبل الحفظ."}</p>
+    <input type="text" id="aiAsk" maxlength="600" placeholder="${task === "reply" ? "توجيه للرد (اختياري): مثل وافق، والخطاب جاهز الأحد" : "تعليمات إضافية (اختياري): مثل نبرة ودية، أو اذكر الموعد النهائي"}">
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${modes.map(([k, v]) => `<button class="btn sm ${k === modes[0][0] ? "gold" : ""}" data-aim="${k}">${v}</button>`).join("")}</div>
+    <div id="aiRes" style="margin-top:10px"></div>`;
+  document.body.appendChild(P);
+  $("#aiX").onclick = () => P.remove();
+  P.querySelectorAll("[data-aim]").forEach(b => b.onclick = async () => {
+    const mode = b.dataset.aim, text = ta.value.trim(), ask = $("#aiAsk").value.trim();
+    if (task === "draft" && !text && !ask) return toast("اكتب النقاط أو المسودة في الخانة أول");
+    P.querySelectorAll("[data-aim]").forEach(x => x.disabled = true); $("#aiRes").innerHTML = `<p class="muted">⏳ جاري الكتابة…</p>`;
+    try { const j = await aiAsk({task, mode, text, ask, ...ctxOf(ta)});
+      $("#aiRes").innerHTML = `<textarea id="aiOut" rows="10" style="width:100%;line-height:1.8">${esc(j.text)}</textarea>
+        <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn sm pri" id="aiUse">استبدال النص</button><button class="btn sm" id="aiAdd">إضافة تحت النص</button><button class="btn sm" id="aiCp">نسخ</button><span class="muted" style="font-size:12px">باقي لك اليوم ${j.left ?? ""}</span></div>`;
+      const put = v => { ta.value = v; ta.dispatchEvent(new Event("input", {bubbles: true})); ta.dispatchEvent(new Event("change", {bubbles: true})); P.remove(); toast("انحط النص، راجعه قبل الحفظ"); };
+      $("#aiUse").onclick = () => put($("#aiOut").value);
+      $("#aiAdd").onclick = () => put((ta.value ? ta.value.replace(/\s+$/, "") + "\n\n" : "") + $("#aiOut").value);
+      $("#aiCp").onclick = () => { navigator.clipboard.writeText($("#aiOut").value).then(() => toast("انسخ")); };
+    } catch { $("#aiRes").innerHTML = ""; }
+    P.querySelectorAll("[data-aim]").forEach(x => x.disabled = false);
+  });
+}
+async function aiMatchDocs(a, btn, out){
+  const L = (a.files || []).filter(f => ["id", "cert"].includes(f.kind)); if (!L.length) return;
+  btn.disabled = true; btn.textContent = "⏳ جاري قراءة المستندات…"; out.innerHTML = "";
+  const n = v => norm(String(v || "")).replace(/\s+/g, " ").trim(), dg = v => String(v || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\D/g, "");
+  const rows = [];
+  for (const f of L) {
+    const m = srvMeta(f.m);
+    try { const j = await aiAsk({task: "extract", rid: m.rid, type: m.type, kind: APP_DOC[f.kind]}); const d = j.data || {};
+      const chk = (lbl, mine, got, same) => rows.push(`<tr><td class="nm">${esc(APP_DOC[f.kind])}: ${lbl}</td><td>${esc(mine || "—")}</td><td>${esc(got || "—")}</td><td>${!got ? "—" : same ? "✅" : `<b style="color:var(--abs)">⚠️ مختلف</b>`}</td></tr>`);
+      chk("الاسم", a.name, d.name, !!d.name && (n(d.name).includes(n(a.name)) || n(a.name).includes(n(d.name)) || n(d.name).split(" ").slice(0, 3).join(" ") === n(a.name).split(" ").slice(0, 3).join(" ")));
+      if (f.kind === "id") { chk("رقم الهوية", a.nid, d.nid, dg(d.nid) === dg(a.nid)); chk("تاريخ الميلاد", a.birth, d.birthGreg || d.birth, !!a.birth && (d.birthGreg || "") === a.birth); if (d.expiry) chk("تاريخ الانتهاء", "", d.expiry, true); }
+      else { if (d.gpa) chk("المعدل", "", d.gpa, true); if (d.gradYear) chk("سنة التخرج", "", d.gradYear, true); if (d.school) chk("الجهة", "", d.school, true); }
+      if (d.notes) rows.push(`<tr><td class="nm">ملاحظة</td><td colspan="3">${esc(d.notes)}</td></tr>`);
+      if (!j.data) rows.push(`<tr><td class="nm">${esc(APP_DOC[f.kind])}</td><td colspan="3">ما قدر يقرأ المستند بوضوح</td></tr>`);
+    } catch { rows.push(`<tr><td class="nm">${esc(APP_DOC[f.kind])}</td><td colspan="3">تعذّرت القراءة</td></tr>`); }
+  }
+  out.innerHTML = `<div class="tbl" style="margin-top:8px"><table><thead><tr><th class="nm">البند</th><th>في الطلب</th><th>في المستند</th><th>النتيجة</th></tr></thead><tbody>${rows.join("")}</tbody></table></div><p class="muted" style="font-size:12px;margin:4px 0 0">قراءة آلية للمساعدة فقط. القرار بعد ما تفتح المستند وتتأكد بنفسك.</p>`;
+  btn.disabled = false; btn.textContent = "✨ مطابقة المستندات مع الطلب";
 }
 /* one printable list for any summary card: info lines, a table split into pages, a total row */
 function printFinList(title, info, head, rows, total, land){
