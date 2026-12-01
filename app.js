@@ -812,34 +812,16 @@ function authGo(user, local){
     S._freshLogin = false;
 }
 
-function sub(q, fn){ S.subs.push(onSnapshot(q, fn, err => fail(err))); }
-function watchStaffLock(){
-  // a personal account: stopped, deleted or moved to another department → out at once
-  if (S.staffId) { const id = S.staffId, role0 = S.adminRole; S.subs.push(onSnapshot(ref("staffUsers/" + id), snap => { const x = snap.exists() ? snap.data() : null; if (!x || x.active === false || x.role !== role0) { try { sessionStorage.setItem("lockOut", "1"); } catch {} logout(); } }, () => {})); return; }
-  S.subs.push(onSnapshot(ref("public/staffLock"), async snap => {
-    if (S._selfRotate || !S.authUser) return;
-    const t = (snap.exists() && snap.data()[S.adminRole]) || 0; if (!t) return;
-    let at = 0; try { at = Number((await S.authUser.getIdTokenResult()).claims.auth_time || 0); } catch {}
-    if (t >= at) { try { sessionStorage.setItem("lockOut", "1"); } catch {} logout(); }
-  }, () => {}));
-}
-function startData(){
-  S.loaded = {trainers: false, groups: false};
-  S._secOK = S._fcOK = false;
-  pubLive();
-  if (S.role === "admin" && MAILONLY()) { S.loaded = {trainers: true, groups: true}; watchStaffLock(); S.mail = null; mailSubs(); watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr();
-    S.subs.push(onSnapshot(collection(db, "trainers"), snap => { S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()}); if (isChatTab() && $("#mmList")) memoPaint(); }, () => {}));
-    return; }
-  const annDocs = S.role === "admin" ? ["trainers", "students"] : S.role === "trainer" ? ["trainers"] : ["students"];
-  annDocs.forEach(k => S.subs.push(onSnapshot(ref("ann/" + k), snap => { S.ann[k] = (snap.exists() && snap.data().items) || []; renderAnn(); }, () => {})));
-  sub(collection(db, "trainers"), snap => {
-    S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()});
-    if (S.role === "trainer") { const t = Object.values(S.trainers).find(t => t.uid === S.authUser.uid); S.me = t ? t.id : null; if (S.me) { watchMsgs(); watchTrMsgs(); watchStaffReqs(); watchMemos(); watchTickets(); watchCorr(); if (!S.mail && trMe()) mailSubs(); } }
-    S.loaded.trainers = true; afterData();
-  });
-  if (S.role === "student") {
+/* ---------- trainee data: from the classroom server or from Firebase ----------
+   The server keeps ONE set of Firebase listeners for all trainees and streams each one only his own data,
+   so a trainee's phone makes almost no Firebase reads (the free plan's daily limit). Messages, exams,
+   tickets and circulars stay on Firebase. If the server does not answer, the portal falls back to Firebase. */
+const STU_SRV = "https://meet.osustl.com/stu";
+function stuFsLive(){
+  if (S._stuFs) return; S._stuFs = true;
+  S.subs.push(onSnapshot(ref("ann/students"), snap => { S.ann.students = (snap.exists() && snap.data().items) || []; renderAnn(); }, () => {}));
+  sub(collection(db, "trainers"), snap => { S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()}); S.loaded.trainers = true; afterData(); });
     sub(ref("students/" + S.myNum), snap => { S.myStudent = snap.exists() ? snap.data() : null; afterData(); });
-    watchTickets(); watchCorr();
     sub(query(collection(db, "groups"), where("memberNums", "array-contains", S.myNum)), snap => {
       S.groups = {}; snap.docs.forEach(d => S.groups[d.id] = {id: d.id, ...d.data()}); S.loaded.groups = true; afterData();
     });
@@ -860,7 +842,10 @@ function startData(){
       cachedDocs("cert_" + S.myNum, mine("certs"), ttl).then(sn => { S.myCerts = sn.docs.map(d => d.data()).filter(c => !c.revoked); rd(); }).catch(() => {});
       cachedDocs("eval_" + S.myNum, mine("evals"), ttl).then(sn => { S.myEvals = sn.docs.map(d => d.data()); rd(); }).catch(() => {}); };
     S.loadMine();
-    watchCamp(); watchMsgs(); setTimeout(checkPayReturn, 1500);
+    watchCamp();
+}
+function stuAlways(){
+  watchTickets(); watchCorr(); watchMsgs(); setTimeout(checkPayReturn, 1500);
     S.subs.push(onSnapshot(query(collection(db, "exams"), where("memberNums", "array-contains", S.myNum)), snap => { S.myExams = snap.docs.map(d => ({id: d.id, ...d.data()})); if (!S.exTake && !busyEditing()) render(); }, e => console.error(e)));
     S.subs.push(onSnapshot(query(collection(db, "examSubs"), where("num", "==", S.myNum)), snap => {
       const old = S.mySubs || {}; S.mySubs = {}; snap.docs.forEach(d => { const x = d.data({serverTimestamps: "estimate"}); S.mySubs[x.eid] = x; });
@@ -868,6 +853,84 @@ function startData(){
       if (S.exTake) { const a = old[S.exTake], b = S.mySubs[S.exTake]; if (!a !== !b || (a && b && a.done !== b.done) || (a && b && tsMs(a.startedAt) !== tsMs(b.startedAt))) render(); }
       else if (!busyEditing()) render();
     }, e => console.error(e)));
+}
+const stuRev = v => v && typeof v === "object" ? (Array.isArray(v) ? v.map(stuRev) : ("__ts" in v && Object.keys(v).length === 1 ? Timestamp.fromMillis(v.__ts) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, stuRev(x)])))) : v;
+function stuApply(d){
+  d = stuRev(d);
+  S.myStudent = d.student || null;
+  S.trainers = {}; (d.trainers || []).forEach(t => S.trainers[t.id] = t);
+  S.groups = {}; (d.groups || []).forEach(g => S.groups[g.id] = g);
+  S.ann.students = d.ann || []; S.camp = d.camp || {enabled: false, lessons: []};
+  S.myAtt = d.att || []; S.myExc = d.excuses || []; S.myFin = d.fin || null; S.myAReq = d.acReqs || []; S.myFReq = d.finReqs || [];
+  S.myResults = d.results || []; S.myWarn = d.warnings || []; S.myPay = d.payments || []; S.myIdTok = d.idTok || null; S.myCerts = d.certs || []; S.myEvals = d.evals || [];
+  S.loaded.trainers = S.loaded.groups = true;
+  renderAnn(); afterData(); if (!busyEditing() && !S.exTake) render();
+}
+function stuStart(){
+  S.loadMine = S.loadMyAtt = () => {};   // live from the server: nothing to refresh by hand
+  stuAlways();
+  let stopped = false, first = false, fails = 0, ctl = null, lastMsg = 0;
+  const stop = () => { stopped = true; clearInterval(dog); try { ctl && ctl.abort(); } catch {} };
+  const fallback = why => { if (stopped) return; console.warn("trainee data: back to Firebase", why); stop(); stuFsLive(); };
+  S.subs.push(stop);
+  const t0 = setTimeout(() => { if (!first) fallback("timeout"); }, 8000);
+  // a phone that slept can keep a dead connection: no ping for a minute → reconnect
+  const dog = setInterval(() => { if (first && ctl && Date.now() - lastMsg > 60e3) { try { ctl.abort(); } catch {} } }, 15e3);
+  (async () => {
+    while (!stopped) {
+      let bye = false;
+      try {
+        ctl = new AbortController();
+        const tok = await S.authUser.getIdToken();
+        const r = await fetch(STU_SRV + "/stream", {method: "POST", headers: {authorization: "Bearer " + tok}, signal: ctl.signal, cache: "no-store"});
+        if (!r.ok) { const j = await r.json().catch(() => ({})); if (j.off) return fallback("off"); throw Object.assign(new Error("http " + r.status), {warming: j.error === "warming"}); }
+        const rd = r.body.getReader(), dec = new TextDecoder(); let buf = ""; lastMsg = Date.now();
+        while (!stopped) {
+          const {value, done} = await rd.read(); if (done) break;
+          buf += dec.decode(value, {stream: true}); let i;
+          while ((i = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line) continue; lastMsg = Date.now();
+            let m; try { m = JSON.parse(line); } catch { continue; }
+            if (m.t === "bye") bye = true;
+            if (m.t === "data") { stuApply(m.d); fails = 0; if (!first) { first = true; clearTimeout(t0); } }
+          }
+        }
+      } catch (e) { if (stopped) return; if (!first && !(e && e.warming)) return fallback("unreachable"); fails++; }   // not set up or down: Firebase at once
+      if (stopped) return;
+      if (first && fails >= 4) return fallback("lost");
+      await new Promise(res => setTimeout(res, bye ? 200 : Math.min(30e3, 1500 * 2 ** fails)));
+    }
+  })();
+}
+
+function sub(q, fn){ S.subs.push(onSnapshot(q, fn, err => fail(err))); }
+function watchStaffLock(){
+  // a personal account: stopped, deleted or moved to another department → out at once
+  if (S.staffId) { const id = S.staffId, role0 = S.adminRole; S.subs.push(onSnapshot(ref("staffUsers/" + id), snap => { const x = snap.exists() ? snap.data() : null; if (!x || x.active === false || x.role !== role0) { try { sessionStorage.setItem("lockOut", "1"); } catch {} logout(); } }, () => {})); return; }
+  S.subs.push(onSnapshot(ref("public/staffLock"), async snap => {
+    if (S._selfRotate || !S.authUser) return;
+    const t = (snap.exists() && snap.data()[S.adminRole]) || 0; if (!t) return;
+    let at = 0; try { at = Number((await S.authUser.getIdTokenResult()).claims.auth_time || 0); } catch {}
+    if (t >= at) { try { sessionStorage.setItem("lockOut", "1"); } catch {} logout(); }
+  }, () => {}));
+}
+function startData(){
+  S.loaded = {trainers: false, groups: false};
+  S._secOK = S._fcOK = false;
+  pubLive();
+  if (S.role === "admin" && MAILONLY()) { S.loaded = {trainers: true, groups: true}; watchStaffLock(); S.mail = null; mailSubs(); watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr();
+    S.subs.push(onSnapshot(collection(db, "trainers"), snap => { S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()}); if (isChatTab() && $("#mmList")) memoPaint(); }, () => {}));
+    return; }
+  const annDocs = S.role === "admin" ? ["trainers", "students"] : S.role === "trainer" ? ["trainers"] : ["students"];
+  if (S.role === "student" && STU_SRV) return stuStart();   // trainees: their data comes from the classroom server (Firebase reads), Firebase is the fallback
+  annDocs.forEach(k => S.subs.push(onSnapshot(ref("ann/" + k), snap => { S.ann[k] = (snap.exists() && snap.data().items) || []; renderAnn(); }, () => {})));
+  sub(collection(db, "trainers"), snap => {
+    S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()});
+    if (S.role === "trainer") { const t = Object.values(S.trainers).find(t => t.uid === S.authUser.uid); S.me = t ? t.id : null; if (S.me) { watchMsgs(); watchTrMsgs(); watchStaffReqs(); watchMemos(); watchTickets(); watchCorr(); if (!S.mail && trMe()) mailSubs(); } }
+    S.loaded.trainers = true; afterData();
+  });
+  if (S.role === "student") {
+    stuFsLive(); stuAlways();
     return;
   }
   sub(collection(db, "groups"), snap => {
@@ -4636,14 +4699,14 @@ function renderAdmin(app){
     if (S.aTab.startsWith("dr_")) { S.drSec = S.aTab.slice(3); drDeptTab($("#ab"), S.adminRole); return; }
     ({corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
   }
-  const tabs = [["dash","لوحة اليوم"],["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","مهام الجهة الرقابية" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل"]] : [])];
+  const tabs = [["dash","لوحة اليوم"],["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","مهام الجهة الرقابية" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل"]] : [])];
   if (!tabs.some(([k]) => k === S.aTab)) S.aTab = "dash";
   const waiting = Object.values(S.grades).filter(x => x.status === "submitted").length;
   app.innerHTML = `${backupNag()}${quotaNag()}${absNag()}${S.sys && S.sys.maintenance ? `<div class="notice err">وضع الصيانة شغّال: الموقع مقفل على الكل ما عدا الإدارة. تطفيه من تبويب "النظام".</div>` : ""}${tabMenu(tabs.map(([k, v]) => [k, `${v}${k === "grades" && waiting ? ` (${waiting})` : ""}${k === "follow" && S.allAtt && ["academic", "admin"].includes(S.adminRole) ? (n => n ? ` (${n})` : "")(absAlerts().alerts.filter(alertWaiting).length) : ""}${k === "excuses" && (S.excuses || []).filter(x => x.status === "pending").length ? ` (${S.excuses.filter(x => x.status === "pending").length})` : ""}`]), S.aTab, "at")}<div id="ab"></div>`;
   app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
   if ($("#nagAbs")) $("#nagAbs").onclick = () => { S.aTab = "follow"; render(); };
   if ($("#nagBk")) $("#nagBk").onclick = async e => { e.target.disabled = true; try { await backupAll(); toast("نزلت النسخة الاحتياطية"); render(); } catch (x) { console.error(x); toast("تعذّر أخذ النسخة"); e.target.disabled = false; } };
-  ({dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
+  ({dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, biz: bizTab, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
 }
 
 function adminDash(el){
@@ -4726,7 +4789,7 @@ function adminGroups(el){
 }
 
 function trainerOptions(sel){ return `<option value="">بدون مدرب</option>` + Object.values(S.trainers).sort((a,b)=>a.name.localeCompare(b.name,"ar")).map(t => `<option value="${esc(t.id)}" ${t.id===sel?"selected":""}>${esc(trainerTitle(t))}</option>`).join(""); }
-function closeModal(){ S._crsOpen = null; S._finModal = null; $("#modal").classList.remove("on"); S._modalGroup = null; render(); }
+function closeModal(){ S._bizForm = false; S._crsOpen = null; S._finModal = null; $("#modal").classList.remove("on"); S._modalGroup = null; render(); }
 function openGroup(id){
   const g = id ? S.groups[id] : null;
   S._modalGroup = id || ("g-" + uid());
@@ -6990,6 +7053,171 @@ async function studentCard(el){
   };
 }
 
+/* ---------- أعمالي: the general administrator's private businesses (clients, contracts, payments).
+   Only admin@ (الإدارة العامة) reads or writes it (Firestore rules), nothing here is logged, and it is left out of the
+   institute's backups and exports: its own Excel button is the copy. ---------- */
+const BIZ_C = ["biz_units", "biz_clients", "biz_contracts", "biz_pays"];
+const BIZ_METH = ["كاش", "تحويل", "سحب صراف", "شيك"];
+function bizLoad(){
+  if (S._bizL) return; S._bizL = true; S.biz = {units: null, clients: null, contracts: null, pays: null};
+  const keys = {biz_units: "units", biz_clients: "clients", biz_contracts: "contracts", biz_pays: "pays"};
+  BIZ_C.forEach(c => S.subs.push(onSnapshot(collection(db, c), snap => {
+    S.biz[keys[c]] = snap.docs.map(d => ({id: d.id, ...d.data()}));
+    if (S.view === "admin" && S.aTab === "biz" && !S._bizForm && !busyEditing()) { if ($("#modal").classList.contains("on")) { if (S._bizOpen) bizClient(S._bizOpen, true); } else render(); }
+  }, e => { console.error(e); S._bizL = false; toast("تعذّر تحميل أعمالي، تأكد من نشر قواعد Firebase"); })));
+}
+const bizD = s => { if (!s) return null; const [y, m, d] = String(s).split("-").map(Number); return y ? new Date(y, (m || 1) - 1, d || 1) : null; };
+const bizIso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const bizAddM = (d, k) => { const x = new Date(d.getFullYear(), d.getMonth() + k, 1); x.setDate(Math.min(d.getDate(), new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate())); return x; };
+const bizShow = s => { const d = bizD(s); return d ? `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}` : "—"; };
+const bizM = n => Math.round(+n || 0).toLocaleString("en-US") + " ر.س";
+/* one contract: what is due by today, paid, late, the next installment */
+function bizCalc(k){
+  const T = new Date(); T.setHours(0, 0, 0, 0);
+  const paid = (S.biz.pays || []).filter(p => p.contractId === k.id).reduce((a, p) => a + (+p.amount || 0), 0);
+  const total = +k.total || 0, inst = +k.inst || total, n = inst > 0 ? Math.ceil(total / inst - 1e-9) : 0, first = bizD(k.first);
+  let dueN = 0;
+  if (first && T >= first) dueN = Math.min(n, (T.getFullYear() - first.getFullYear()) * 12 + T.getMonth() - first.getMonth() + (T.getDate() >= first.getDate() ? 1 : 0));
+  const due = Math.min(total, dueN * inst), closed = !!k.closed;
+  const rem = closed ? 0 : Math.max(0, total - paid), late = closed ? 0 : Math.max(0, due - paid);
+  const covered = inst > 0 ? Math.floor(paid / inst + 1e-9) : 0;
+  const next = !closed && rem > 0 && first && covered < n ? bizAddM(first, covered) : null;
+  const nextAmt = next ? Math.min(inst * (covered + 1), total) - paid : 0;
+  const status = closed || rem <= 0 ? "done" : late > 0 ? "late" : "ok";
+  return {paid, total, inst, n, due, rem, late, lateN: inst > 0 ? Math.ceil(late / inst - 1e-9) : 0, next, nextAmt, status, soon: status === "ok" && next && (next - T) / 864e5 <= 7};
+}
+function bizSum(c){
+  const ks = (S.biz.contracts || []).filter(k => k.clientId === c.id).map(k => ({k, r: bizCalc(k)}));
+  const late = ks.reduce((a, x) => a + x.r.late, 0), rem = ks.reduce((a, x) => a + x.r.rem, 0), paid = ks.reduce((a, x) => a + x.r.paid, 0), active = ks.filter(x => x.r.status !== "done").length;
+  return {ks, late, rem, paid, active, status: !ks.length ? "none" : late > 0 ? "late" : active ? "ok" : "done", soon: ks.some(x => x.r.soon)};
+}
+const BIZ_P = {late: ["متأخر", "a"], ok: ["منتظم", "p"], done: ["مسدد", ""], none: ["بدون عقود", ""], soon: ["يستحق قريباً", "e"]};
+function bizTab(el){
+  if (S.adminRole !== "admin") { el.innerHTML = `<div class="card empty">هذا القسم للإدارة العامة بس.</div>`; return; }
+  bizLoad(); const B = S.biz, F = S._bf = S._bf || {u: "", st: "", q: ""};
+  if (!B.units || !B.clients || !B.contracts || !B.pays) { el.innerHTML = `<div class="card empty">جاري التحميل…</div>`; return; }
+  const unitName = id => (B.units.find(u => u.id === id) || {}).name || "";
+  const clients = B.clients.filter(c => !F.u || c.unitId === F.u);
+  const sums = clients.map(c => ({c, s: bizSum(c)}));
+  const ym = bizIso(new Date()).slice(0, 7), cIds = new Set(clients.map(c => c.id)), kIds = new Set(B.contracts.filter(k => cIds.has(k.clientId)).map(k => k.id));
+  const month = B.pays.filter(p => kIds.has(p.contractId) && String(p.date || "").startsWith(ym)).reduce((a, p) => a + (+p.amount || 0), 0);
+  let L = sums.filter(x => !F.st || x.s.status === F.st);
+  if (F.q) L = L.filter(x => norm(`${x.c.name} ${x.c.phone || ""} ${x.s.ks.map(y => y.k.no).join(" ")}`).includes(norm(F.q)));
+  const rank = {late: 0, ok: 1, none: 2, done: 3};
+  L.sort((a, b) => rank[a.s.status] - rank[b.s.status] || b.s.late - a.s.late || b.s.rem - a.s.rem || String(a.c.name).localeCompare(String(b.c.name), "ar"));
+  const chip = (k, v, cur, key) => `<button class="btn sm ${cur === k ? "pri" : ""}" data-${key}="${esc(k)}">${esc(v)}</button>`;
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">أعمالي</h2>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="bzX">تنزيل Excel</button><button class="btn sm" id="bzU">+ نشاط</button><button class="btn sm gold" id="bzC">+ عميل</button></div></div>
+    <p class="muted" style="margin:4px 0 10px">خاص بالإدارة العامة: ما يطلع لأي إدارة ثانية ولا للجهة الرقابية، وما يدخل في سجل العمليات ولا نسخ المعهد الاحتياطية. نزّل Excel منه بين فترة وفترة كنسخة لك.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${chip("", "كل الأنشطة", F.u, "bu")}${B.units.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), "ar")).map(u => chip(u.id, u.name, F.u, "bu")).join("")}</div>
+    <div class="stats" style="margin-top:10px">${[[bizM(sums.reduce((a, x) => a + x.s.late, 0)), "متأخر الآن"], [bizM(sums.reduce((a, x) => a + x.s.rem, 0)), "المتبقي على العملاء"], [bizM(month), "محصّل هذا الشهر"], [sums.filter(x => x.s.status === "late").length, "عملاء متأخرين"]].map(([n, l]) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("")}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${chip("", "الكل", F.st, "bs")}${chip("late", "متأخر", F.st, "bs")}${chip("ok", "منتظم", F.st, "bs")}${chip("done", "مسدد", F.st, "bs")}
+      <input type="text" id="bzQ" class="grow" placeholder="ابحث بالاسم أو الجوال أو رقم العقد" value="${esc(F.q)}"></div></div>
+  <div class="list">${L.map(({c, s}) => { const [pl, pc] = BIZ_P[s.status === "ok" && s.soon ? "soon" : s.status];
+    return `<div class="item" style="cursor:pointer;flex-wrap:wrap;gap:6px" data-bzo="${esc(c.id)}"><div class="grow"><div class="t">${esc(c.name)} <span class="pill ${pc}">${pl}</span></div>
+      <div class="muted">${esc(unitName(c.unitId) || "بدون نشاط")} · ${s.active} عقد نشط${c.phone ? " · " + esc(c.phone) : ""}</div></div>
+      <div style="text-align:left;min-width:120px"><div class="t" style="color:${s.late ? "var(--abs)" : "inherit"}">${s.late ? "متأخر " + bizM(s.late) : "متبقي " + bizM(s.rem)}</div><div class="muted">${s.late ? "متبقي " + bizM(s.rem) : "مسدد " + bizM(s.paid)}</div></div></div>`; }).join("")
+    || `<div class="card empty">${B.clients.length ? "ما فيه نتائج" : B.units.length ? "ما فيه عملاء للحين. اضغط «+ عميل»." : "ابدأ بإضافة نشاطك الأول من «+ نشاط»، بعدها أضف العملاء."}</div>`}</div>`;
+  el.querySelectorAll("[data-bu]").forEach(b => b.onclick = () => { F.u = b.dataset.bu; render(); });
+  el.querySelectorAll("[data-bs]").forEach(b => b.onclick = () => { F.st = b.dataset.bs; render(); });
+  $("#bzQ").oninput = e => { F.q = e.target.value.trim(); clearTimeout(S._bzT); S._bzT = setTimeout(() => { render(); const q = $("#bzQ"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 350); };
+  $("#bzU").onclick = () => bizUnitForm(null);
+  $("#bzC").onclick = () => B.units.length ? bizClientForm(null) : toast("أضف نشاط أول");
+  el.querySelectorAll("[data-bzo]").forEach(b => b.onclick = () => bizClient(b.dataset.bzo));
+  $("#bzX").onclick = () => {
+    const rows = []; B.clients.forEach(c => B.contracts.filter(k => k.clientId === c.id).forEach(k => { const r = bizCalc(k); rows.push([unitName(c.unitId), c.name, c.phone || "", k.no || "", BIZ_P[r.status][0], r.late, r.rem, r.paid, r.total, r.inst, k.first || "", r.next ? bizIso(r.next) : "", k.capital || "", k.date || "", k.guarantee || "", k.note || ""]); }));
+    const pays = B.pays.map(p => { const k = B.contracts.find(x => x.id === p.contractId) || {}, c = B.clients.find(x => x.id === k.clientId) || {}; return [p.date || "", unitName(c.unitId), c.name || "", k.no || "", +p.amount || 0, p.method || "", p.note || ""]; }).sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+    excelDownload("أعمالي", [{title: "العقود", rows: [["أعمالي · " + bothDates(today())], [], ["النشاط", "العميل", "الجوال", "رقم العقد", "الحالة", "المتأخر", "المتبقي", "المسدد", "إجمالي السداد", "القسط", "أول قسط", "القسط القادم", "رأس المال", "تاريخ العقد", "الضمان", "ملاحظات"], ...rows], widths: [16, 26, 14, 10, 10, 12, 12, 12, 12, 10, 12, 12, 12, 12, 12, 30]},
+      {title: "الدفعات", rows: [["التاريخ", "النشاط", "العميل", "رقم العقد", "المبلغ", "الطريقة", "ملاحظة"], ...pays], widths: [12, 16, 26, 10, 12, 12, 30]}]);
+  };
+}
+/* the modal of one client: contracts, progress, payments, WhatsApp reminder */
+function bizClient(id, keep){
+  const B = S.biz, c = B.clients.find(x => x.id === id); if (!c) { S._bizOpen = null; return closeModal(); }
+  S._bizOpen = id; S._bizForm = false; S._modalGroup = null; S._finModal = null;
+  const s = bizSum(c), unit = (B.units.find(u => u.id === c.unitId) || {}).name || "";
+  const ks = s.ks.sort((a, b) => (a.r.status === "done") - (b.r.status === "done") || String(b.k.date || "").localeCompare(String(a.k.date || "")));
+  const msg = s.late > 0 ? `السلام عليكم ${c.name}، نذكّرك بوجود مبلغ متأخر قدره ${Math.round(s.late).toLocaleString("en-US")} ريال. نأمل السداد في أقرب وقت، وشكراً لك.` : `السلام عليكم ${c.name}، نذكّرك بموعد القسط القادم، وشكراً لك.`;
+  const scroll = keep ? $("#modalBox").scrollTop : 0;
+  $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(c.name)}</h2><button class="btn sm" id="bzx">إغلاق</button></div>
+    <div class="muted">${esc(unit)}${c.phone ? " · " + esc(c.phone) : ""}</div>
+    <div class="stats">${[[bizM(s.late), "المتأخر"], [bizM(s.rem), "المتبقي"], [bizM(s.paid), "المسدد"]].map(([n, l]) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("")}</div>
+    ${c.note ? `<div class="notice">${esc(c.note)}</div>` : ""}
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm gold" id="bzK">+ عقد</button><button class="btn sm" id="bzE">تعديل العميل</button>${c.phone ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(normPhone(c.phone))}?text=${encodeURIComponent(msg)}">تذكير واتساب</a>` : ""}</div>
+    ${ks.map(({k, r}) => { const pays = B.pays.filter(p => p.contractId === k.id).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      const pct = r.total ? Math.min(100, Math.round(r.paid / r.total * 100)) : (k.closed ? 100 : 0);
+      const [pl, pc] = r.status === "late" ? [`متأخر ${r.lateN} ${r.lateN === 1 ? "قسط" : "أقساط"}`, "a"] : BIZ_P[r.soon ? "soon" : r.status];
+      return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><h3 style="margin:0">عقد ${esc(k.no || "—")} <span class="pill ${pc}">${pl}</span></h3><span class="muted">${pct}% مسدد</span></div>
+        <div style="height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:8px 0"><div style="height:100%;width:${pct}%;background:var(--ok)"></div></div>
+        <div class="muted" style="line-height:1.9">إجمالي السداد <b>${r.total ? bizM(r.total) : "—"}</b> · المسدد <b>${bizM(r.paid)}</b> · المتبقي <b>${bizM(r.rem)}</b>${r.late ? ` · المتأخر <b style="color:var(--abs)">${bizM(r.late)}</b>` : ""}<br>
+          القسط <b>${r.inst ? bizM(r.inst) : "—"}${r.n > 1 ? " × " + r.n : ""}</b> · ${r.late ? "أقدم قسط غير مسدد" : "القسط القادم"} <b>${r.next ? bizShow(bizIso(r.next)) + " · " + bizM(r.nextAmt) : "—"}</b><br>
+          رأس المال <b>${k.capital ? bizM(k.capital) : "—"}</b> · تاريخ العقد <b>${bizShow(k.date)}</b> · أول قسط <b>${bizShow(k.first)}</b>${k.guarantee ? ` · الضمان <b>${esc(k.guarantee)}</b>` : ""}</div>
+        ${k.note ? `<div class="notice" style="margin-top:6px">${esc(k.note)}</div>` : ""}
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${k.closed ? "" : `<button class="btn sm pri" data-bzp="${esc(k.id)}">+ دفعة</button>`}<button class="btn sm" data-bzk="${esc(k.id)}">تعديل العقد</button><button class="btn sm" data-bzt="${esc(k.id)}">${k.closed ? "إعادة فتح" : "إقفال العقد"}</button></div>
+        ${pays.length ? `<div class="tbl" style="margin-top:8px"><table><thead><tr><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th class="nm">ملاحظة</th><th></th></tr></thead><tbody>${pays.map(p => `<tr><td>${bizShow(p.date)}</td><td><b>${p.amount ? bizM(p.amount) : "؟"}</b></td><td>${esc(p.method || "")}</td><td class="nm">${esc(p.note || "")}</td><td><button class="btn sm" data-bzpe="${esc(p.id)}">تعديل</button></td></tr>`).join("")}</tbody></table></div>` : ""}</div>`; }).join("") || `<div class="card empty" style="margin-top:10px">ما فيه عقود لهذا العميل.</div>`}`;
+  $("#modal").classList.add("on"); $("#modalBox").scrollTop = scroll;
+  $("#bzx").onclick = () => { S._bizOpen = null; closeModal(); render(); };
+  $("#bzK").onclick = () => bizContractForm(id, null);
+  $("#bzE").onclick = () => bizClientForm(c);
+  document.querySelectorAll("[data-bzp]").forEach(b => b.onclick = () => bizPayForm(b.dataset.bzp, null));
+  document.querySelectorAll("[data-bzk]").forEach(b => b.onclick = () => bizContractForm(id, B.contracts.find(k => k.id === b.dataset.bzk)));
+  document.querySelectorAll("[data-bzpe]").forEach(b => b.onclick = () => { const p = B.pays.find(x => x.id === b.dataset.bzpe); if (p) bizPayForm(p.contractId, p); });
+  document.querySelectorAll("[data-bzt]").forEach(b => b.onclick = async () => { const k = B.contracts.find(x => x.id === b.dataset.bzt); if (!k) return; b.disabled = true;
+    try { await setDoc(ref("biz_contracts/" + k.id), {closed: !k.closed}, {merge: true}); toast(k.closed ? "انفتح العقد" : "انقفل العقد"); } catch (e) { handleWriteErr(e); b.disabled = false; } });
+}
+/* small forms in the same modal; «رجوع» goes back to the client */
+function bizForm(title, body, back, onSave, onDel){
+  S._bizForm = true;
+  $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">${title}</h2><button class="btn sm" id="bfx">رجوع</button></div>${body}
+    <div class="row" style="margin-top:6px"><button class="btn pri" id="bfS">حفظ</button><span class="grow"></span>${onDel ? `<button class="btn sm danger" id="bfD">حذف</button>` : ""}</div>`;
+  $("#modal").classList.add("on"); const f = $("#modalBox").querySelector("input,select"); if (f) f.focus();
+  $("#bfx").onclick = back;
+  $("#bfS").onclick = async e => { const m = onSave.check && onSave.check(); if (m) return toast(m); e.target.disabled = true; try { await onSave(); toast("انحفظ"); back(); } catch (x) { handleWriteErr(x); e.target.disabled = false; } };
+  if (onDel) $("#bfD").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "متأكد؟"; return; } try { await onDel(); toast("انحذف"); back(); } catch (x) { handleWriteErr(x); } };
+}
+const bzv = id => ($("#" + id).value || "").trim();
+const bzn = id => { const v = bzv(id).replace(/[,٬]/g, "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)); return v === "" ? null : +v; };
+const bzBack = id => () => { S._bizForm = false; if (id && S.biz.clients.some(c => c.id === id)) bizClient(id); else if (id) { S._bizOpen = id; let n = 0; const t = setInterval(() => { if (S.biz.clients.some(c => c.id === id)) { clearInterval(t); bizClient(id); } else if (++n > 30) { clearInterval(t); S._bizOpen = null; closeModal(); render(); } }, 100); } else { S._bizOpen = null; closeModal(); render(); } };
+function bizUnitForm(u){
+  const save = async () => { const d = {name: bzv("buN")}; if (u) await setDoc(ref("biz_units/" + u.id), d, {merge: true}); else await addDoc(collection(db, "biz_units"), {...d, createdAt: new Date().toISOString()}); };
+  save.check = () => bzv("buN") ? "" : "اكتب اسم النشاط";
+  bizForm(u ? "تعديل النشاط" : "نشاط جديد", `<label class="f">اسم النشاط<input type="text" id="buN" maxlength="60" value="${esc(u ? u.name : "")}"></label>`, bzBack(null), save);
+}
+function bizClientForm(c){
+  const B = S.biz, uSel = c ? c.unitId : (S._bf && S._bf.u) || (B.units[0] || {}).id;
+  const body = `<label class="f">النشاط<select id="bcU">${B.units.map(u => `<option value="${esc(u.id)}" ${u.id === uSel ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select></label>
+    <div class="row"><label class="f grow">الاسم<input type="text" id="bcN" maxlength="80" value="${esc(c ? c.name : "")}"></label><label class="f grow">الجوال<input type="tel" id="bcP" dir="ltr" value="${esc(c ? c.phone || "" : "")}"></label></div>
+    <label class="f">ملاحظة<textarea id="bcT" style="min-height:60px">${esc(c ? c.note || "" : "")}</textarea></label>`;
+  const save = async () => { const d = {unitId: bzv("bcU"), name: bzv("bcN"), phone: bzv("bcP"), note: bzv("bcT").slice(0, 1000)};
+    if (c) await setDoc(ref("biz_clients/" + c.id), d, {merge: true}); else { const r = await addDoc(collection(db, "biz_clients"), {...d, createdAt: new Date().toISOString()}); S._bizNew = r.id; } };
+  save.check = () => bzv("bcN") ? "" : "اكتب اسم العميل";
+  const back = () => { const id = c ? c.id : S._bizNew; S._bizNew = null; bzBack(id)(); };
+  bizForm(c ? "تعديل العميل" : "عميل جديد", body, back, save, c && !B.contracts.some(k => k.clientId === c.id) ? async () => { await deleteDoc(ref("biz_clients/" + c.id)); S._bizOpen = null; } : null);
+}
+function bizContractForm(clientId, k){
+  const B = S.biz;
+  const body = `<div class="row"><label class="f grow">رقم العقد<input type="text" id="bkN" maxlength="30" value="${esc(k ? k.no || "" : "")}"></label><label class="f grow">تاريخ العقد<input type="date" id="bkD" value="${esc(k ? k.date || "" : today())}"></label></div>
+    <div class="row"><label class="f grow">رأس المال<input type="text" inputmode="decimal" id="bkC" value="${esc(k && k.capital != null ? k.capital : "")}"></label><label class="f grow">إجمالي السداد<input type="text" inputmode="decimal" id="bkT" value="${esc(k && k.total != null ? k.total : "")}"></label></div>
+    <div class="row"><label class="f grow">القسط الشهري (فاضي = دفعة واحدة)<input type="text" inputmode="decimal" id="bkI" value="${esc(k && k.inst != null ? k.inst : "")}"></label><label class="f grow">أول قسط (اعتباراً من)<input type="date" id="bkF" value="${esc(k ? k.first || "" : "")}"></label></div>
+    <label class="f">الضمان<select id="bkG">${["", "سند لأمر", "شيك", "سند لأمر + شيك", "بدون"].map(o => `<option ${k && k.guarantee === o ? "selected" : ""} value="${o}">${o || "—"}</option>`).join("")}</select></label>
+    <label class="f">ملاحظة<textarea id="bkM" style="min-height:60px">${esc(k ? k.note || "" : "")}</textarea></label>`;
+  const save = async () => { const d = {clientId, no: bzv("bkN"), date: bzv("bkD"), capital: bzn("bkC"), total: bzn("bkT"), inst: bzn("bkI"), first: bzv("bkF"), guarantee: bzv("bkG"), note: bzv("bkM").slice(0, 1000)};
+    if (k) await setDoc(ref("biz_contracts/" + k.id), d, {merge: true}); else await addDoc(collection(db, "biz_contracts"), {...d, closed: false, createdAt: new Date().toISOString()}); };
+  save.check = () => !(bzn("bkT") > 0) ? "اكتب إجمالي السداد" : !bzv("bkF") ? "حدد تاريخ أول قسط" : bzn("bkI") !== null && !(bzn("bkI") > 0) ? "القسط لازم يكون رقم" : "";
+  bizForm(k ? "تعديل العقد" : "عقد جديد", body, bzBack(clientId), save, k && !B.pays.some(p => p.contractId === k.id) ? () => deleteDoc(ref("biz_contracts/" + k.id)) : null);
+}
+function bizPayForm(contractId, p){
+  const B = S.biz, k = B.contracts.find(x => x.id === contractId), r = k ? bizCalc(k) : null;
+  const body = `<div class="muted">عقد ${esc(k ? k.no || "" : "")}${r && r.next ? " · القسط القادم " + bizM(r.nextAmt) : ""}</div>
+    <div class="row"><label class="f grow">المبلغ<input type="text" inputmode="decimal" id="bpA" value="${esc(p ? p.amount ?? "" : (r ? r.nextAmt || r.inst || "" : ""))}"></label><label class="f grow">التاريخ<input type="date" id="bpD" value="${esc(p ? p.date || "" : today())}"></label></div>
+    <label class="f">الطريقة<select id="bpM">${BIZ_METH.map(o => `<option ${(p ? p.method : "كاش") === o ? "selected" : ""}>${o}</option>`).join("")}</select></label>
+    <label class="f">ملاحظة (رقم إيصال مثلاً)<input type="text" id="bpN" maxlength="200" value="${esc(p ? p.note || "" : "")}"></label>`;
+  const save = async () => { const d = {contractId, amount: bzn("bpA"), date: bzv("bpD"), method: bzv("bpM"), note: bzv("bpN")};
+    if (p) await setDoc(ref("biz_pays/" + p.id), d, {merge: true}); else await addDoc(collection(db, "biz_pays"), {...d, createdAt: new Date().toISOString()}); };
+  save.check = () => !(bzn("bpA") > 0) ? "اكتب المبلغ" : !bzv("bpD") ? "حدد التاريخ" : "";
+  bizForm(p ? "تعديل الدفعة" : "تسجيل دفعة", body, bzBack(k && k.clientId), save, p ? () => deleteDoc(ref("biz_pays/" + p.id)) : null);
+}
+
 /* ---------- graduates: general administration and academic affairs mark who graduated, then follow where they work.
    Nothing here reaches trainees or the owner's portal. ---------- */
 const GRAD_ST = {employed: "يعمل", seeking: "يبحث عن عمل", study: "يكمل دراسته", own: "عمل حر / مشروع خاص", unknown: "غير معروف"};
@@ -7686,20 +7914,20 @@ function labCard(el){
   const b = el.querySelector("#labGo"); if (b) b.onclick = () => openLab();
 }
 /* where the Firestore reads go: the totals the devices sent today and yesterday, by account type and collection (estimate) */
-const RM_N = {trainer: "المدربين", student: "المتدربين"};
-const RM_C = {students: "الطلاب", studentSecrets: "رموز الطلاب", groups: "المقررات", grades: "الدرجات", trainers: "المدربين", att: "الحضور", joins: "دخول المحاضرات", memos: "المراسلات", corr: "الصادر والوارد",
+const RM_N = {trainer: "المدربين", student: "المتدربين", server: "الخادم (النسخة الاحتياطية والتذكير والإشعارات)"};
+const RM_C = {biz_units: "خاص", biz_clients: "خاص", biz_contracts: "خاص", biz_pays: "خاص", backup: "النسخة الاحتياطية اليومية", stusrv: "خدمة بيانات الطلاب (سيرفر القاعة)", students: "الطلاب", studentSecrets: "رموز الطلاب", groups: "المقررات", grades: "الدرجات", trainers: "المدربين", att: "الحضور", joins: "دخول المحاضرات", memos: "المراسلات", corr: "الصادر والوارد",
   msgs: "الرسائل", msgReads: "قراءة الرسائل", payments: "الدفعات", finAccounts: "حسابات الطلاب", idcards: "البطاقات", certs: "الشهادات", warnings: "الإنذارات", excuses: "الأعذار", public: "إعدادات عامة", ann: "الإعلانات",
   exams: "الاختبارات", examSubs: "إجابات الاختبارات", examQs: "أسئلة الاختبارات", tickets: "البلاغات", meetings: "الاجتماعات", tasks: "المهام", trMsgs: "رسائل المدربين", hrAtt: "بصمة الموظفين", mbox_m: "البريد", logs: "السجل", apps: "طلبات القبول", secrets: "رموز المدربين"};
 function readMeterCard(el){
   if (S.adminRole !== "admin") return;
-  el.insertAdjacentHTML("beforeend", `<div class="card" id="rmCard"><h2>أين تذهب قراءات Firebase؟</h2><p class="muted" style="margin-top:0">تقدير من الأجهزة نفسها (يتجمع كل ربع ساعة)، يوضح أي حسابات وأي بيانات تستهلك الحد اليومي (50 ألف قراءة في الخطة المجانية).</p><div id="rmB" class="muted">جاري التحميل…</div></div>`);
+  el.insertAdjacentHTML("beforeend", `<div class="card" id="rmCard"><h2>أين تذهب قراءات Firebase؟</h2><p class="muted" style="margin-top:0">تقدير من الأجهزة نفسها (يتجمع كل ربع ساعة) ومن الخادم، يوضح أي حسابات وأي بيانات تستهلك الحد اليومي (50 ألف قراءة في الخطة المجانية).</p><div id="rmB" class="muted">جاري التحميل…</div></div>`);
   const d0 = today(), d1 = new Date(Date.now() - 864e5).toLocaleDateString("en-CA", {timeZone: TZ});
   Promise.all([d0, d1].map(d => getDoc(ref("usage/" + d)).then(x => [d, x.exists() ? x.data() : null]).catch(() => [d, null]))).then(rows => {
     const box = $("#rmB"); if (!box) return;
     box.classList.remove("muted");
     box.innerHTML = rows.map(([d, u]) => { if (!u) return `<p class="muted">${d}: ما فيه بيانات بعد.</p>`;
       const who = Object.entries(u).filter(([k]) => k !== "n").map(([k, v]) => [k, v, Object.values(v).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]);
-      const cols = {}; who.forEach(([, v]) => Object.entries(v).forEach(([c, n]) => cols[c] = (cols[c] || 0) + n));
+      const cols = {}; who.forEach(([, v]) => Object.entries(v).forEach(([c, n]) => { const k = c.startsWith("backup_") ? "backup" : c; cols[k] = (cols[k] || 0) + n; }));
       const top = Object.entries(cols).sort((a, b) => b[1] - a[1]).slice(0, 10);
       return `<h3 style="margin:10px 0 4px">${d} · المجموع ${(u.n || 0).toLocaleString("en")}</h3>
         <table class="tbl"><tr><th>الحساب</th><th>القراءات</th></tr>${who.map(([k, , t]) => `<tr><td>${esc(RM_N[k] || MEET_N[k] || k)}</td><td>${t.toLocaleString("en")}</td></tr>`).join("")}</table>
@@ -7852,8 +8080,8 @@ const pushApi = async (path, body) => { const url = ((S.site || {}).pushUrl || "
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "failed"), {status: r.status, detail: j.detail || ""}); return j; };
 function autoBkHTML(){
   loadAutoBk(); const L = S.autoBk || [];
-  return `<h3 style="margin-top:18px">النسخ التلقائية</h3><p class="muted" style="margin-top:0"><b>كل يوم الساعة 10 الصبح</b> (قبل تجديد حصة Firebase اليومية) تنحفظ نسخة كاملة لحالها على سيرفر القاعة (بدون صور الإيصالات والمرفقات)، وتبقى آخر 30 نسخة (شهر كامل). لو فشلت يوصلك إشعار. نزّل نسخة كاملة يدوية (الزر فوق) مرة في الشهر بعد.</p>
-    <div class="list">${L.slice(0, S._bkAll ? 30 : 7).map(b => `<div class="item"><span class="grow">${esc(fmtIso(b.at))} <span class="muted">· ${b.docs || 0} سجل · ${fmtSize(b.size) || Math.max(1, Math.round((b.size || 0) / 1024)) + " ك.ب"}${b.by && b.by !== "auto" ? " · يدوية" : ""}</span></span><button class="btn sm" data-abk="${esc(b.rid)}">تنزيل</button></div>`).join("") || `<div class="empty">للحين ما انعملت نسخة تلقائية.</div>`}</div>
+  return `<h3 style="margin-top:18px">النسخ التلقائية</h3><p class="muted" style="margin-top:0"><b>كل يوم الساعة 10 الصبح</b> (قبل تجديد حصة Firebase اليومية) تنحفظ نسخة على سيرفر القاعة (بدون صور الإيصالات والمرفقات): <b>يوم الجمعة نسخة كاملة</b>، وباقي الأيام نسخة مختصرة للطلاب والمدربين والدرجات والمالية (عشان توفّر قراءات Firebase). وتبقى آخر 30 نسخة (شهر كامل). لو فشلت يوصلك إشعار. نزّل نسخة كاملة يدوية (الزر فوق) مرة في الشهر بعد.</p>
+    <div class="list">${L.slice(0, S._bkAll ? 30 : 7).map(b => `<div class="item"><span class="grow">${esc(fmtIso(b.at))} <span class="muted">· ${b.docs || 0} سجل · ${fmtSize(b.size) || Math.max(1, Math.round((b.size || 0) / 1024)) + " ك.ب"}${b.by && b.by !== "auto" ? " · يدوية" : b.light ? " · مختصرة" : " · كاملة"}</span></span><button class="btn sm" data-abk="${esc(b.rid)}">تنزيل</button></div>`).join("") || `<div class="empty">للحين ما انعملت نسخة تلقائية.</div>`}</div>
     <div class="row" style="margin-top:8px">${L.length > 7 ? `<button class="btn sm" id="abkAll">${S._bkAll ? "أحدث 7 بس" : `عرض كل النسخ (${Math.min(30, L.length)})`}</button>` : ""}<button class="btn sm" id="abkNow">احفظ نسخة على السيرفر الحين</button></div>`;
 }
 function bindAutoBk(el){
@@ -8491,6 +8719,23 @@ function finHrPay(el){
 function finRows(){ ensureFin();
   return Object.values(S.students).map(s => { const acc = (S.finAcc || {})[s.num]; return {s, acc, st: acc ? accStatus(acc, paysOf(s.num)) : {net: 0, paid: 0, remaining: 0, overdue: 0, status: "none", credit: 0, due: 0, prepaid: 0, preN: 0, sched: []}}; });
 }
+/* late payers for the summary card: who, how much, since when */
+function finLateRows(rows){
+  return rows.filter(r => r.st.status === "late").map(r => { const L = (r.st.sched || []).filter(i => i.st === "late"); const pr = progOfAcc(r.acc);
+    return {...r, lateN: L.length, oldest: L.length ? L[0].due : "", prog: pr ? pr.name : "", phone: (r.acc && r.acc.phone) || r.s.phone || ""}; }).sort((a, b) => b.st.overdue - a.st.overdue);
+}
+function printLateList(L){
+  const tot = Math.round(L.reduce((a, r) => a + r.st.overdue, 0) * 100) / 100, per = 24, pages = [];
+  for (let i = 0; i < L.length; i += per) {
+    const part = L.slice(i, i + per), last = i + per >= L.length;
+    pages.push({html: `${i ? "" : `<h1>كشف المتأخرين عن السداد</h1><div class="info"><div><b>عدد الطلاب:</b> ${L.length}</div><div><b>إجمالي المتأخرات:</b> ${SAR(tot)}</div><div><b>حتى تاريخ:</b> ${esc(bothDates(today()))}</div><div><b>الترتيب:</b> من الأعلى متأخرات</div></div>`}
+      <table><thead><tr><th>#</th><th>الرقم</th><th>الاسم</th><th>البرنامج</th><th>الجوال</th><th>أقساط متأخرة</th><th>أقدم قسط</th><th>المتأخر</th><th>المتبقي الكلي</th></tr></thead><tbody>
+      ${part.map((r, k) => `<tr><td>${i + k + 1}</td><td>${esc(r.s.num)}</td><td class="n">${esc(r.s.name)}</td><td class="n">${esc(r.prog || "—")}</td><td dir="ltr">${esc(r.phone || "—")}</td><td>${r.lateN}</td><td>${esc(r.oldest ? greg(r.oldest) : "—")}</td><td class="k-a">${SAR(r.st.overdue)}</td><td>${SAR(r.st.remaining)}</td></tr>`).join("")}
+      ${last ? `<tr><td colspan="7" class="n"><b>المجموع</b></td><td class="k-a">${SAR(tot)}</td><td><b>${SAR(Math.round(L.reduce((a, r) => a + r.st.remaining, 0) * 100) / 100)}</b></td></tr>` : ""}</tbody></table>
+      ${last ? `<div class="sig"><div>إعداد: المالية</div><div>اعتماد: المدير التنفيذي</div></div>` : ""}`});
+  }
+  printFrame("كشف المتأخرين عن السداد", pages, true, "المالية");
+}
 function finSummary(el){ ensureFin();
   const rows = finRows(), m = today().slice(0, 7);
   const sum = k => Math.round(rows.reduce((a, r) => a + (r.st[k] || 0), 0) * 100) / 100;
@@ -8500,6 +8745,7 @@ function finSummary(el){ ensureFin();
   const monthPaid = live.filter(p => (p.date || "").startsWith(m)).reduce((a, p) => a + Number(p.amount), 0);
   const dueNow = sum("due"), paidOnDue = Math.round(rows.reduce((a, r) => a + Math.min(r.st.paid, r.st.due || 0), 0) * 100) / 100;
   const credits = rows.filter(r => r.st.credit >= 1).sort((a, b) => b.st.credit - a.st.credit);
+  const lateRows = finLateRows(rows);
   // this month by installment date: what fell due, and how much of it is settled (paid this month or in advance before)
   const mDue = [], preRows = rows.filter(r => r.st.prepaid >= 1);
   rows.forEach(r => (r.st.sched || []).forEach(i => { if (String(i.due || "").startsWith(m)) mDue.push(i); }));
@@ -8514,7 +8760,7 @@ function finSummary(el){ ensureFin();
       <div class="stat"><div class="n">${SAR(allPaid)}</div><div class="l">المحصّل${noAccPaid ? ` <span style="display:block;font-size:11px">منها ${SAR(noAccPaid)} لطلاب بدون حساب مالي</span>` : ""}</div></div>
       <div class="stat"><div class="n">${pct(paidOnDue, dueNow)}</div><div class="l">نسبة التحصيل من المستحق</div></div>
       <div class="stat"><div class="n">${SAR(sum("remaining"))}</div><div class="l">المتبقي على الطلاب (كل السنوات)</div></div>
-      <div class="stat"><div class="n" style="color:var(--abs)">${SAR(sum("overdue"))}</div><div class="l">متأخر السداد (${rows.filter(r => r.st.status === "late").length} طالب)</div></div>
+      <div class="stat" style="cursor:pointer" id="fsLate"><div class="n" style="color:var(--abs)">${SAR(sum("overdue"))}</div><div class="l">متأخر السداد (${lateRows.length} طالب) · اضغط للأسماء</div>${lateRows.length ? `<button class="btn sm" id="fsLateP" style="margin-top:6px">🖨 طباعة الكشف</button>` : ""}</div>
       ${credits.length ? `<div class="stat" style="cursor:pointer" id="fsCr"><div class="n" style="color:#b54708">${SAR(sum("credit"))}</div><div class="l">مدفوع زيادة عن الرسوم (${credits.length} طالب) · اضغط للأسماء</div></div>` : ""}
       <div class="stat" style="cursor:pointer" id="fsMon"><div class="n">${SAR(monthPaid)}</div><div class="l">محصّل هذا الشهر (المبالغ اللي استلمناها) · اضغط للتفاصيل</div></div>
       <div class="stat"><div class="n">${SAR(mDueT)}</div><div class="l">أقساط هذا الشهر</div></div>
@@ -8530,6 +8776,8 @@ function finSummary(el){ ensureFin();
       const nm = (num, p) => (S.students[num] || {}).name || (p && p.name) || ((S.finAcc || {})[num] || {}).name || "طالب محذوف";
       return `<p class="muted" style="margin:0 0 6px">${L.length} دفعة من ${new Set(L.map(p => p.num)).size} طالب · ${Object.entries(byM).map(([k, v]) => `${esc(k)}: <b>${SAR(v)}</b>`).join(" · ")} <button class="btn sm" id="fsMonX">تنزيل Excel</button></p>
         <div class="list">${L.map(p => { const st = (S.students[p.num] && (S.finAcc || {})[p.num]) ? accStatus(S.finAcc[p.num], paysOf(p.num)) : null; return `<div class="item" style="flex-wrap:wrap;gap:6px"><span class="grow">${esc(nm(p.num, p))} <span class="muted">${esc(p.num || "")}</span>${st && st.preN ? ` <span class="pill e">مقدّم ${st.preN}</span>` : ""}</span><span class="muted">${esc(fmtDate(p.date || ""))} · ${esc(p.method || "")}${p.receiptNo ? " · سند " + esc(p.receiptNo) : ""}</span><b>${SAR(p.amount)}</b>${S.students[p.num] ? `<button class="btn sm" data-fsacc="${esc(p.num)}">الحساب</button>` : ""}</div>`; }).join("") || `<div class="muted">ما فيه دفعات هالشهر.</div>`}</div>`; })()}</div>
+    <div id="fsLateL" style="display:none;margin-top:10px"><p class="muted" style="margin:0 0 6px">${lateRows.length} طالب متأخر بمجموع <b style="color:var(--abs)">${SAR(sum("overdue"))}</b> · مرتبين من الأعلى متأخرات <button class="btn sm" id="fsLateP2">🖨 طباعة</button> <button class="btn sm" id="fsLateX">تنزيل Excel</button></p>
+      <div class="list">${lateRows.map(r => `<div class="item" style="flex-wrap:wrap;gap:6px"><span class="grow">${esc(r.s.name)} <span class="muted">${esc(r.s.num)}${r.prog ? " · " + esc(r.prog) : ""}</span></span><span class="muted">${r.lateN} ${r.lateN === 1 ? "قسط متأخر" : "أقساط متأخرة"}${r.oldest ? ` · أقدمها ${esc(fmtDate(r.oldest))}` : ""}${r.phone ? ` · <span dir="ltr">${esc(r.phone)}</span>` : ""}</span><b style="color:var(--abs)">${SAR(r.st.overdue)}</b><button class="btn sm" data-fsacc="${esc(r.s.num)}">الحساب</button></div>`).join("")}</div></div>
     <div id="fsPreL" style="display:none;margin-top:10px"><p class="muted" style="margin:0 0 6px">طلاب دفعوا أقساط قبل موعدها. المبلغ انحسب في محصّل الشهر اللي استلمناه فيه، وأقساطهم الجاية تطلع «مدفوع مقدماً» وما ينطالبون فيها.</p>
       <div class="list">${preRows.sort((a, b) => b.st.prepaid - a.st.prepaid).map(r => { const L = r.st.sched.filter(i => i.due > today() && i.st === "paid"), last = L.length ? L[L.length - 1].due : ""; return `<div class="item"><span class="grow">${esc(r.s.name)} <span class="muted">${esc(r.s.num)}</span></span><span class="muted">${r.st.preN} ${r.st.preN === 1 ? "قسط" : "أقساط"} مقدّم${last ? ` · مسدد لين ${esc(fmtDate(last))}` : ""}</span><b style="color:var(--green)">${SAR(r.st.prepaid)}</b><button class="btn sm" data-fsacc="${esc(r.s.num)}">الحساب</button></div>`; }).join("")}</div></div>
     <div id="fsCrL" style="display:none;margin-top:10px"><p class="muted" style="margin:0 0 6px">هذول دفعوا أكثر من رسومهم. غالباً دفعة انسجلت على طالب غلط، أو رسومه ناقصة في حسابه. افتح الحساب وراجعه.</p>
@@ -8547,6 +8795,10 @@ function finSummary(el){ ensureFin();
   if ($("#fsMonX")) $("#fsMonX").onclick = () => { const L = live.filter(p => (p.date || "").startsWith(m)).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
     excelDownload(`محصل شهر ${m}`, [{title: "المحصل", rows: [[INST_AR], [`محصّل شهر ${m}`], [], ["التاريخ", "الرقم الأكاديمي", "الاسم", "المبلغ", "الطريقة", "رقم السند", "المرجع", "ملاحظة"], ...L.map(p => [p.date || "", p.num || "", (S.students[p.num] || {}).name || p.name || "", Number(p.amount) || 0, p.method || "", p.receiptNo || "", p.ref || "", p.note || ""]), [], ["", "", "المجموع", Math.round(L.reduce((a, p) => a + Number(p.amount || 0), 0) * 100) / 100]], widths: [12, 14, 28, 12, 14, 10, 18, 30]}]); };
   if ($("#fsPre")) $("#fsPre").onclick = () => { const x = $("#fsPreL"); x.style.display = x.style.display === "none" ? "" : "none"; };
+  if ($("#fsLate")) $("#fsLate").onclick = () => { const x = $("#fsLateL"); x.style.display = x.style.display === "none" ? "" : "none"; };
+  ["#fsLateP", "#fsLateP2"].forEach(k => { if ($(k)) $(k).onclick = e => { e.stopPropagation(); printLateList(lateRows); }; });
+  if ($("#fsLateX")) $("#fsLateX").onclick = () => excelDownload(`المتأخرين عن السداد ${today()}`, [{title: "المتأخرين", rows: [[INST_AR], [`كشف المتأخرين عن السداد · ${today()}`], [], ["#", "الرقم الأكاديمي", "الاسم", "البرنامج", "الجوال", "الأقساط المتأخرة", "أقدم قسط متأخر", "المتأخر", "المدفوع", "قيمة العقد", "المتبقي"],
+    ...lateRows.map((r, i) => [i + 1, r.s.num, r.s.name, r.prog, r.phone, r.lateN, r.oldest, r.st.overdue, r.st.paid, r.st.net, r.st.remaining]), [], ["", "", "المجموع", "", "", "", "", Math.round(lateRows.reduce((a, r) => a + r.st.overdue, 0) * 100) / 100]], widths: [5, 14, 28, 22, 14, 10, 14, 12, 12, 12, 12]}]);
   el.querySelectorAll("[data-fsacc]").forEach(b => b.onclick = () => openFinAccount(b.dataset.fsacc));
 }
 
