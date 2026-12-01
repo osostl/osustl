@@ -8890,7 +8890,7 @@ function cmdLoad(key, fn, fb){
 const cmdReload = key => { if (S._cl) delete S._cl[key]; if (key === "gm") S._gm = null; if (key === "dreg") Object.keys(S.dr || {}).forEach(k => { S.dr[k].t = 0; }); };
 const cmdWait = t => `<div class="card"><p class="muted" style="margin:0">⏳ ${t || "جاري التحميل…"}</p></div>`;
 const cmdErr = e => e === "permission-denied" ? "ما فيه صلاحية — حدّث قواعد Firebase" : "تعذّر الحفظ";
-const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const pcI = (a, b) => b ? Math.round(a / b * 100) : 0;
 const bar = (p, c) => `<div style="height:10px;background:var(--soft, #eef1ee);border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.max(0, Math.min(100, p))}%;background:${c || (p >= 75 ? "var(--green)" : p >= 50 ? "var(--gold)" : "var(--abs)")}"></div></div>`;
 const lastPayOf = num => { const ps = paysOf(num).filter(p => !p.void).map(p => p.date || "").sort(); return ps[ps.length - 1] || ""; };
 const phoneOf = num => normPhone(((S.finAcc || {})[num] || {}).phone || (S.stPhones || {})[num] || ((S.stProf || {})[num] || {}).phone || "");
@@ -8918,7 +8918,7 @@ function cmdColV(B){
   B.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">🎯 خطة التحصيل · أسبوع ${esc(wk)} إلى ${esc(end)}</h2>
     <div class="row" style="gap:6px">${plan ? `<span class="pill p">✓ أُرسلت للمالية ${esc(fmtIso(plan.at))}</span>` : `<button class="btn sm pri" id="colSend">📤 اعتماد وإرسال للمالية</button>`}<button class="btn sm" id="colP">🖨 طباعة</button></div></div>
     <p class="muted" style="margin:6px 0 10px">مرتبة حسب المبلغ المتوقع تحصيله (المتأخر × احتمال السداد حسب حالته + أقساط هالأسبوع). ${plan ? "الخطة مثبتة لهالأسبوع والتقدم يتحدث من الدفعات." : "اعتمدها عشان تنرسل للمالية كمهمة ويبدأ تتبع التقدم."}</p>
-    <div class="row" style="gap:16px;flex-wrap:wrap;margin-bottom:8px"><span>الهدف <b>${SAR(target)}</b></span><span>المحصّل منهم هالأسبوع <b class="k-p">${SAR(gotT)}</b></span><span>${items.length} طالب</span></div>${bar(pct(gotT, target))}</div>
+    <div class="row" style="gap:16px;flex-wrap:wrap;margin-bottom:8px"><span>الهدف <b>${SAR(target)}</b></span><span>المحصّل منهم هالأسبوع <b class="k-p">${SAR(gotT)}</b></span><span>${items.length} طالب</span></div>${bar(pcI(gotT, target))}</div>
     <div class="list">${items.slice(0, 120).map((x, i) => { const g = Math.round(got[x.num] || 0), adv = x.adv || {}; return `<div class="item" style="flex-wrap:wrap;gap:8px">
       <span class="muted" style="min-width:22px">${i + 1}</span><span class="grow" style="min-width:200px"><b>${esc(x.name)}</b> <span class="muted">${esc(x.num)}</span>
       <br><span style="font-size:13px">${x.od ? `متأخر ${SAR(x.od)}` : ""}${x.od && x.soon ? " · " : ""}${x.soon ? `هالأسبوع ${SAR(x.soon)}` : ""} · <span class="pill">${esc(K[adv.k] || adv.t || "")}</span> · 👉 ${esc(adv.how || "")}</span></span>
@@ -8980,15 +8980,15 @@ function govChecks(D, risk, cash){
   const met = (S.meetings || []).filter(m => m.date >= dAdd(today(), -30) && m.date <= today()).length;
   add("g", "اجتماعات الإدارة (آخر 30 يوم)", met >= 2 ? true : met ? 50 : false, `${met} اجتماع`, "admin");
   const hi = risk.filter(x => x.level === 2).length, n = Object.keys(S.students || {}).length || 1;
-  add("r", "نسبة الطلاب في خطر تسرب عالي", hi / n <= .05 ? true : hi / n <= .12 ? 50 : false, `${hi} طالب (${pct(hi, n)}%)`, "academic");
+  add("r", "نسبة الطلاب في خطر تسرب عالي", hi / n <= .05 ? true : hi / n <= .12 ? 50 : false, `${hi} طالب (${pcI(hi, n)}%)`, "academic");
   const rows = finRows(), net = rows.reduce((a, r) => a + r.st.net, 0), od = rows.reduce((a, r) => a + r.st.overdue, 0);
-  add("r", "نسبة المتأخرات من العقود", od / (net || 1) <= .05 ? true : od / (net || 1) <= .12 ? 50 : false, `${SAR(Math.round(od))} (${pct(od, net)}%)`, "finance");
+  add("r", "نسبة المتأخرات من العقود", od / (net || 1) <= .05 ? true : od / (net || 1) <= .12 ? 50 : false, `${SAR(Math.round(od))} (${pcI(od, net)}%)`, "finance");
   const neg = cash.months.filter(m => m.net < 0).length;
   add("r", "التدفق النقدي للأشهر الثلاثة", neg === 0 ? true : neg === 1 ? 50 : false, neg ? `${neg} شهر بعجز متوقع` : "بدون عجز متوقع", "finance");
   const parts = (S.finSet || {}).partners || [], apps = S.apps || [], en = apps.filter(a => a.status === "enrolled"), byP = {};
   en.forEach(a => { const k = a.referral || a.source || "مباشر"; byP[k] = (byP[k] || 0) + 1; });
   const top = Math.max(0, ...Object.values(byP)), share = en.length ? top / en.length : 0;
-  add("r", "تركّز مصادر الطلاب", share <= .4 ? true : share <= .6 ? 50 : false, en.length ? `أكبر مصدر ${pct(top, en.length)}% من المسجلين` : "ما فيه بيانات", "business");
+  add("r", "تركّز مصادر الطلاب", share <= .4 ? true : share <= .6 ? 50 : false, en.length ? `أكبر مصدر ${pcI(top, en.length)}% من المسجلين` : "ما فيه بيانات", "business");
   const exp = D.filter(r => ["contract", "license"].includes(r.kind) && r.end && !["ended"].includes(r.status) && r.end < today());
   const soon = D.filter(r => ["contract", "license"].includes(r.kind) && r.end && !["ended"].includes(r.status) && r.end >= today() && r.end <= dAdd(today(), 30));
   add("c", "التراخيص والعقود السارية", exp.length ? false : soon.length ? 50 : true, exp.length ? `${exp.length} منتهية: ${exp.slice(0, 3).map(r => r.title).join("، ")}` : soon.length ? `${soon.length} تنتهي خلال 30 يوم` : "كلها سارية", "legal");
@@ -9061,13 +9061,13 @@ function inspChecks(D){
   Object.values(S.groups || {}).forEach(g => { const days = (g.sessions || []).map(x => x.day); if (!days.length || !(g.students || []).length) return; let e = 0;
     for (let i = 1; i <= 14; i++) { const d = dAdd(today(), -i), dn = DAYS[new Date(d + "T12:00:00").getDay()]; if (days.includes(dn)) e++; }
     const h = (byG[g.id] || []).filter(d => d.date >= from && d.date < today()).length; exp += e; got += Math.min(e, h); if (h < e) miss.push(`${g.course} (${h}/${e})`); });
-  add("سجلات الحضور مكتملة (آخر أسبوعين)", exp ? pct(got, exp) : 100, miss.length ? "ناقص: " + miss.slice(0, 6).join("، ") : "كل المحاضرات محضّرة", "academic", "استكمال التحضير المتأخر عند المدربين");
+  add("سجلات الحضور مكتملة (آخر أسبوعين)", exp ? pcI(got, exp) : 100, miss.length ? "ناقص: " + miss.slice(0, 6).join("، ") : "كل المحاضرات محضّرة", "academic", "استكمال التحضير المتأخر عند المدربين");
   const fin = Object.values(S.groups || {}).filter(g => { const tot = Number(g.totalSessions) || 0, h = (byG[g.id] || []).length; return tot && h >= tot; }), noG = fin.filter(g => !["approved", "submitted"].includes(((S.grades || {})[g.id] || {}).status));
-  add("الدرجات مرفوعة للمقررات المنتهية", fin.length ? pct(fin.length - noG.length, fin.length) : 100, noG.length ? noG.map(g => g.course).join("، ") : "مرفوعة", "academic", "رفع واعتماد الدرجات");
+  add("الدرجات مرفوعة للمقررات المنتهية", fin.length ? pcI(fin.length - noG.length, fin.length) : 100, noG.length ? noG.map(g => g.course).join("، ") : "مرفوعة", "academic", "رفع واعتماد الدرجات");
   const noS = Object.values(S.groups || {}).filter(g => (g.students || []).length && !(g.sessions || []).length);
   add("الجدول الدراسي معتمد لكل شعبة", noS.length ? 50 : 100, noS.length ? "شعب بدون مواعيد: " + noS.map(g => g.course).join("، ") : "كل الشعب لها جدول", "academic", "إدخال جدول كل شعبة مع القاعة");
   const risk = cmdRisk(), abs = risk.filter(x => x.abs >= 20), warned = abs.filter(x => Object.keys(S.warnings || {}).some(k => k.startsWith(x.num + "_")));
-  add("إنذارات الغياب صادرة لمن تجاوز الحد", abs.length ? pct(warned.length, abs.length) : 100, abs.length ? `${abs.length} طالب غيابه 20% أو أكثر، أُنذر منهم ${warned.length}` : "ما فيه تجاوزات", "academic", "إصدار الإنذارات حسب لائحة الغياب");
+  add("إنذارات الغياب صادرة لمن تجاوز الحد", abs.length ? pcI(warned.length, abs.length) : 100, abs.length ? `${abs.length} طالب غيابه 20% أو أكثر، أُنذر منهم ${warned.length}` : "ما فيه تجاوزات", "academic", "إصدار الإنذارات حسب لائحة الغياب");
   const noPlan = finRows().filter(r => r.st.status === "none" && !r.s.disabled).length;
   add("لكل متدرب عقد مالي وخطة سداد", noPlan ? Math.max(0, 100 - noPlan * 10) : 100, noPlan ? `${noPlan} متدرب بدون خطة مالية` : "مكتمل", "finance", "إدخال العقد المالي لكل متدرب");
   const mt = D.filter(r => r.kind === "maint" && ["open", "doing"].includes(r.status));
@@ -9111,7 +9111,7 @@ function profitData(withOver){
     return {g, n: (g.students || []).length, rev: Math.round(rev), got: Math.round(got), cost: Math.round(cost + oh), prog, m: Math.round(got - cost - oh)}; });
   const P = [...progs, {id: "", name: "بدون برنامج"}].map(p => { const A = Object.values(accs).filter(a => (a.program || "") === p.id), x = Gs.filter(g => g.prog === p.id);
     const rev = A.reduce((s, a) => s + st[a.num].net, 0), got = A.reduce((s, a) => s + st[a.num].paid, 0), disc = A.reduce((s, a) => s + (Number(a.discount) || 0), 0), cost = x.reduce((s, g) => s + g.cost, 0);
-    return {p, n: A.length, fee: Number(p.fee) || 0, rev: Math.round(rev), got: Math.round(got), disc: Math.round(disc), cost, m: Math.round(got - cost), dp: pct(disc, rev + disc)}; }).filter(x => x.n || x.p.id);
+    return {p, n: A.length, fee: Number(p.fee) || 0, rev: Math.round(rev), got: Math.round(got), disc: Math.round(disc), cost, m: Math.round(got - cost), dp: pcI(disc, rev + disc)}; }).filter(x => x.n || x.p.id);
   return {P, Gs: Gs.sort((a, b) => a.m - b.m)};
 }
 function cmdProfitV(B){
@@ -9120,7 +9120,7 @@ function cmdProfitV(B){
     <p class="muted" style="margin-top:0">الإيراد = عقود الطلاب (الطالب في أكثر من شعبة يتوزع عليها). التكلفة = رواتب المدربين المصروفة موزعة على شعبهم حسب الساعات${ov ? " + المصروفات العامة موزعة على الطلاب" : ""}. الهامش على المحصّل.</p>
     <label class="row" style="gap:6px;align-items:center"><input type="checkbox" id="prOv" ${ov ? "checked" : ""}> احسب المصروفات العامة (إيجار، كهرباء…) ضمن التكلفة</label></div>
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">حسب البرنامج</h3><button class="btn sm" id="prP">🖨 طباعة</button></div><div class="tbl" style="margin-top:8px"><table><thead><tr><th class="nm">البرنامج</th><th>الطلاب</th><th>الرسوم</th><th>الخصومات</th><th>قيمة العقود</th><th>المحصّل</th><th>التكلفة</th><th>الهامش</th><th>نسبة الهامش</th></tr></thead><tbody>
-      ${P.map(x => `<tr><td class="nm">${esc(x.p.name)}</td><td>${x.n}</td><td>${SAR(x.fee)}</td><td>${SAR(x.disc)} <span class="muted">(${x.dp}%)</span></td><td>${SAR(x.rev)}</td><td>${SAR(x.got)}</td><td>${SAR(x.cost)}</td><td class="${mc(x.m)}"><b>${SAR(x.m)}</b></td><td>${pct(x.m, x.got)}%</td></tr>`).join("")}</tbody></table></div></div>
+      ${P.map(x => `<tr><td class="nm">${esc(x.p.name)}</td><td>${x.n}</td><td>${SAR(x.fee)}</td><td>${SAR(x.disc)} <span class="muted">(${x.dp}%)</span></td><td>${SAR(x.rev)}</td><td>${SAR(x.got)}</td><td>${SAR(x.cost)}</td><td class="${mc(x.m)}"><b>${SAR(x.m)}</b></td><td>${pcI(x.m, x.got)}%</td></tr>`).join("")}</tbody></table></div></div>
     <div class="card"><h3 style="margin-top:0">حسب الشعبة (الأقل ربحية أولاً)</h3><div class="tbl"><table><thead><tr><th class="nm">الشعبة</th><th class="nm">المدرب</th><th>الطلاب</th><th>الإيراد</th><th>المحصّل</th><th>التكلفة</th><th>الهامش</th></tr></thead><tbody>
       ${Gs.map(x => `<tr><td class="nm">${esc(x.g.course)}</td><td class="nm">${esc(tName(x.g.trainerId) || "—")}</td><td>${x.n}</td><td>${SAR(x.rev)}</td><td>${SAR(x.got)}</td><td>${SAR(x.cost)}</td><td class="${mc(x.m)}"><b>${SAR(x.m)}</b></td></tr>`).join("")}</tbody></table></div>
       <p class="muted" style="font-size:12px">الشعبة الخسرانة: إما تُدمج مع شعبة ثانية، أو يُراجع عدد ساعاتها، أو يُرفع عدد طلابها.</p></div>`;
@@ -9190,11 +9190,11 @@ function cmdFunV(B){
   const days = en.map(a => (new Date(a.updatedAt || a.createdAt) - new Date(a.createdAt)) / 864e5).filter(x => x >= 0), avgD = days.length ? Math.round(days.reduce((a, b) => a + b, 0) / days.length) : null;
   const stuck = S.apps.filter(a => FUN.slice(0, 4).includes(a.status) && String(a.updatedAt || a.createdAt || "").slice(0, 10) < dAdd(today(), -7));
   const grp = k => { const m = {}; A.forEach(a => { const g = (k === "src" ? a.source : a.programName) || "غير محدد"; m[g] = m[g] || {n: 0, e: 0}; m[g].n++; if (idx(a) === 4) m[g].e++; }); return Object.entries(m).sort((a, b) => b[1].n - a[1].n); };
-  const tbl = (t, L) => `<div class="card" style="flex:1;min-width:260px;margin:0"><h3 style="margin-top:0">${t}</h3><div class="tbl"><table><thead><tr><th class="nm"></th><th>طلبات</th><th>سجّلوا</th><th>التحويل</th></tr></thead><tbody>${L.map(([g, x]) => `<tr><td class="nm">${esc(g)}</td><td>${x.n}</td><td>${x.e}</td><td><b>${pct(x.e, x.n)}%</b></td></tr>`).join("")}</tbody></table></div></div>`;
+  const tbl = (t, L) => `<div class="card" style="flex:1;min-width:260px;margin:0"><h3 style="margin-top:0">${t}</h3><div class="tbl"><table><thead><tr><th class="nm"></th><th>طلبات</th><th>سجّلوا</th><th>التحويل</th></tr></thead><tbody>${L.map(([g, x]) => `<tr><td class="nm">${esc(g)}</td><td>${x.n}</td><td>${x.e}</td><td><b>${pcI(x.e, x.n)}%</b></td></tr>`).join("")}</tbody></table></div></div>`;
   B.innerHTML = `<div class="card"><h2 style="margin-top:0">🧲 رحلة المتقدم</h2><p class="muted" style="margin-top:0">من أول طلب إلى التسجيل: كم يوصل لكل مرحلة، ووين نخسرهم.</p>
     <div class="row" style="gap:6px">${[["30", "30 يوم"], ["90", "90 يوم"], ["365", "سنة"], ["all", "الكل"]].map(([k, v]) => `<button class="btn sm ${per === k ? "pri" : ""}" data-fp="${k}">${v}</button>`).join("")}</div>
-    <div style="margin-top:12px">${FUN.map((k, i) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span>${esc(APP_ST[k][0])}</span><span><b>${reach[i]}</b> ${i ? `<span class="muted">(${pct(reach[i], reach[i - 1])}% من اللي قبلها)</span>` : ""}</span></div>${bar(pct(reach[i], reach[0] || 1), "var(--green)")}</div>`).join("")}</div>
-    <p style="margin:10px 0 0">التحويل الكلي <b>${pct(reach[4], reach[0])}%</b> · مرفوض أو منسحب <b>${lost}</b>${avgD != null ? ` · متوسط المدة حتى التسجيل <b>${avgD} يوم</b>` : ""}</p></div>
+    <div style="margin-top:12px">${FUN.map((k, i) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span>${esc(APP_ST[k][0])}</span><span><b>${reach[i]}</b> ${i ? `<span class="muted">(${pcI(reach[i], reach[i - 1])}% من اللي قبلها)</span>` : ""}</span></div>${bar(pcI(reach[i], reach[0] || 1), "var(--green)")}</div>`).join("")}</div>
+    <p style="margin:10px 0 0">التحويل الكلي <b>${pcI(reach[4], reach[0])}%</b> · مرفوض أو منسحب <b>${lost}</b>${avgD != null ? ` · متوسط المدة حتى التسجيل <b>${avgD} يوم</b>` : ""}</p></div>
     <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px">${tbl("حسب المصدر", grp("src"))}${tbl("حسب البرنامج", grp("prog"))}</div>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">⏳ عالقين أكثر من أسبوع (${stuck.length})</h3>${stuck.length ? `<button class="btn sm pri" id="fnSend">📤 مهمة للقبول والتسجيل</button>` : ""}</div>
       <div class="list" style="margin-top:8px">${stuck.slice(0, 50).map(a => `<div class="item" style="gap:8px;flex-wrap:wrap"><span class="pill ${APP_ST[a.status][1]}">${esc(APP_ST[a.status][0])}</span><span class="grow"><b>${esc(a.name || "—")}</b> <span class="muted">· ${esc(a.programName || "")} · آخر حركة ${esc(String(a.updatedAt || a.createdAt).slice(0, 10))}</span></span></div>`).join("") || `<div class="empty">ما فيه طلبات عالقة 👌</div>`}</div></div>`;
@@ -9215,8 +9215,8 @@ function cmdCapV(B){
     <div class="notice ${needH <= Math.min(freeR || 0, freeT || 0) ? "ok" : "err"}" style="margin-top:10px">المتوقع الشهر القادم: قرابة <b>${Math.round(fc)}</b> طالب جديد ← <b>${newSec}</b> شعبة (متوسط ${Math.round(avgSize)} طالب) ← <b>${needH}</b> ساعة أسبوعياً.
       المتاح: <b>${freeR}</b> ساعة قاعات و<b>${freeT}</b> ساعة مدربين. ${needH > freeR ? "⚠ القاعات ما تكفي: فكّر بفترة مسائية أو قاعة إضافية. " : ""}${needH > freeT ? "⚠ المدربين ما يكفون: ابدأ التعاقد مع مدرب متعاون الحين." : needH <= Math.min(freeR, freeT) ? "الطاقة تكفي ✓" : ""}</div></div>
     <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px">
-    <div class="card" style="flex:1;min-width:260px;margin:0"><h3 style="margin-top:0">القاعات</h3>${Object.entries(R).sort((a, b) => b[1] - a[1]).map(([r, h]) => `<div style="margin:8px 0"><div class="row" style="justify-content:space-between"><span>${esc(r)}</span><span>${Math.round(h * 10) / 10} س · <b>${pct(h, roomCap)}%</b></span></div>${bar(pct(h, roomCap), pct(h, roomCap) > 90 ? "var(--abs)" : "var(--green)")}</div>`).join("") || `<p class="muted">ما فيه مواعيد بقاعات في جدول الشعب</p>`}</div>
-    <div class="card" style="flex:1;min-width:260px;margin:0"><h3 style="margin-top:0">المدربين</h3>${Object.entries(T).sort((a, b) => b[1] - a[1]).map(([t, h]) => `<div style="margin:8px 0"><div class="row" style="justify-content:space-between"><span>${esc(tName(t) || t)}</span><span>${Math.round(h * 10) / 10} س · <b>${pct(h, trCap)}%</b></span></div>${bar(pct(h, trCap), pct(h, trCap) > 90 ? "var(--abs)" : "var(--green)")}</div>`).join("") || `<p class="muted">ما فيه بيانات</p>`}</div></div>
+    <div class="card" style="flex:1;min-width:260px;margin:0"><h3 style="margin-top:0">القاعات</h3>${Object.entries(R).sort((a, b) => b[1] - a[1]).map(([r, h]) => `<div style="margin:8px 0"><div class="row" style="justify-content:space-between"><span>${esc(r)}</span><span>${Math.round(h * 10) / 10} س · <b>${pcI(h, roomCap)}%</b></span></div>${bar(pcI(h, roomCap), pcI(h, roomCap) > 90 ? "var(--abs)" : "var(--green)")}</div>`).join("") || `<p class="muted">ما فيه مواعيد بقاعات في جدول الشعب</p>`}</div>
+    <div class="card" style="flex:1;min-width:260px;margin:0"><h3 style="margin-top:0">المدربين</h3>${Object.entries(T).sort((a, b) => b[1] - a[1]).map(([t, h]) => `<div style="margin:8px 0"><div class="row" style="justify-content:space-between"><span>${esc(tName(t) || t)}</span><span>${Math.round(h * 10) / 10} س · <b>${pcI(h, trCap)}%</b></span></div>${bar(pcI(h, trCap), pcI(h, trCap) > 90 ? "var(--abs)" : "var(--green)")}</div>`).join("") || `<p class="muted">ما فيه بيانات</p>`}</div></div>
     ${needH > Math.min(freeR, freeT) ? `<div class="card"><button class="btn pri" id="capSend">📤 مهمة للموارد البشرية والشؤون الإدارية</button></div>` : ""}`;
   $("#capR").onchange = e => { S.cmdRC = e.target.value; render(); }; $("#capT").onchange = e => { S.cmdTC = e.target.value; render(); };
   if ($("#capSend")) $("#capSend").onclick = e => sendBtn(e.target, async () => {
@@ -9231,7 +9231,7 @@ function weekKpi(){
   const att = (S.allAtt || []).filter(d => inW(d.date)); let p = 0, t = 0; att.forEach(d => Object.values(d.rec || {}).forEach(r => { t++; if (r.st && r.st !== "a") p++; }));
   const T = S.tasks || [];
   return {wk, end, col: Math.round((S.pays || []).filter(x => !x.void && inW(x.date || "")).reduce((a, x) => a + (Number(x.amount) || 0), 0)), apps: (S.apps || []).filter(a => inW(appDay(a))).length,
-    enrolled: (S.apps || []).filter(a => a.status === "enrolled" && inW(String(a.updatedAt || "").slice(0, 10))).length, att: t ? pct(p, t) : null, riskHigh: risk.filter(x => x.level === 2).length,
+    enrolled: (S.apps || []).filter(a => a.status === "enrolled" && inW(String(a.updatedAt || "").slice(0, 10))).length, att: t ? pcI(p, t) : null, riskHigh: risk.filter(x => x.level === 2).length,
     overdue: Math.round(rows.reduce((a, r) => a + r.st.overdue, 0)), tDone: T.filter(x => ["done", "closed"].includes(x.status) && inW(String(x.doneAt || x.closedAt || "").slice(0, 10))).length, tLate: T.filter(taskLate).length};
 }
 function cmdSignV(B){
@@ -9277,16 +9277,16 @@ function kpiCat(){
   const en = apps.filter(a => a.status === "enrolled"), by = {}; en.forEach(a => { const k = a.referral || a.source || "مباشر"; by[k] = (by[k] || 0) + 1; });
   const D = (S._cl && S._cl.dreg && S._cl.dreg.v) || null, bk = (S.autoBk || [])[0], ev = S.evalsAll || null;
   const v = {
-    health: {n: "صحة المعهد", v: cmdHealth(risk, cash).score, u: "/100", g: 1}, overduePct: {n: "نسبة المتأخرات من العقود", v: pct(od, net), u: "%", g: -1}, overdue: {n: "المتأخرات", v: Math.round(od), u: "ر.س", g: -1},
+    health: {n: "صحة المعهد", v: cmdHealth(risk, cash).score, u: "/100", g: 1}, overduePct: {n: "نسبة المتأخرات من العقود", v: pcI(od, net), u: "%", g: -1}, overdue: {n: "المتأخرات", v: Math.round(od), u: "ر.س", g: -1},
     late: {n: "الطلاب المتأخرين بالسداد", v: rows.filter(r => r.st.status === "late").length, u: "طالب", g: -1}, riskHigh: {n: "خطر تسرب عالي", v: risk.filter(x => x.level === 2).length, u: "طالب", g: -1},
-    riskHighPct: {n: "نسبة خطر التسرب العالي", v: pct(risk.filter(x => x.level === 2).length, n), u: "%", g: -1}, att: {n: "نسبة الحضور (30 يوم)", v: t ? pct(p, t) : null, u: "%", g: 1},
+    riskHighPct: {n: "نسبة خطر التسرب العالي", v: pcI(risk.filter(x => x.level === 2).length, n), u: "%", g: -1}, att: {n: "نسبة الحضور (30 يوم)", v: t ? pcI(p, t) : null, u: "%", g: 1},
     cashNeg: {n: "أشهر بعجز نقدي متوقع", v: cash.months.filter(m => m.net < 0).length, u: "شهر", g: -1}, apps30: {n: "طلبات التحاق (30 يوم)", v: apps.filter(a => appDay(a) >= dAdd(today(), -30)).length, u: "طلب", g: 1},
-    conv90: {n: "نسبة التحويل للتسجيل (90 يوم)", v: pct(a90.filter(a => a.status === "enrolled" || a.num).length, a90.length), u: "%", g: 1}, students: {n: "عدد الطلاب", v: n, u: "طالب", g: 1},
+    conv90: {n: "نسبة التحويل للتسجيل (90 يوم)", v: pcI(a90.filter(a => a.status === "enrolled" || a.num).length, a90.length), u: "%", g: 1}, students: {n: "عدد الطلاب", v: n, u: "طالب", g: 1},
     collMonth: {n: "المحصّل هذا الشهر", v: Math.round(f.income), u: "ر.س", g: 1}, netMonth: {n: "صافي هذا الشهر", v: Math.round(f.net), u: "ر.س", g: 1},
     anomCrit: {n: "ملاحظات مالية حرجة", v: cmdAnom().filter(a => a.w >= 3).length, u: "", g: -1}, tasksLate: {n: "مهام متأخرة", v: (S.tasks || []).filter(taskLate).length, u: "مهمة", g: -1},
     licSoon: {n: "عقود وتراخيص تنتهي خلال 30 يوم", v: D ? D.filter(r => ["contract", "license"].includes(r.kind) && r.end && r.status !== "ended" && r.end <= dAdd(today(), 30)).length : null, u: "", g: -1},
     backupDays: {n: "أيام منذ آخر نسخة احتياطية", v: bk ? Math.round((Date.now() - new Date(bk.at)) / 864e5) : null, u: "يوم", g: -1},
-    srcShare: {n: "حصة أكبر مصدر طلاب", v: en.length ? pct(Math.max(...Object.values(by)), en.length) : null, u: "%", g: -1},
+    srcShare: {n: "حصة أكبر مصدر طلاب", v: en.length ? pcI(Math.max(...Object.values(by)), en.length) : null, u: "%", g: -1},
     evalAvg: {n: "متوسط تقييم الطلاب للمقررات", v: ev && ev.length ? Math.round(ev.reduce((a, e) => a + (e.ratings || []).reduce((x, y) => x + y, 0) / ((e.ratings || []).length || 1), 0) / ev.length * 20) : null, u: "%", g: 1}};
   S._kpiC = {t: Date.now(), v}; return v;
 }
@@ -9595,7 +9595,7 @@ function cmdDiscV(B){
   const byP = {}; L.forEach(x => { byP[x.prog] = byP[x.prog] || {n: 0, d: 0}; byP[x.prog].n++; byP[x.prog].d += x.d; });
   B.innerHTML = `<div class="card"><h2 style="margin-top:0">🏷 حوكمة الخصومات</h2><p class="muted" style="margin-top:0">سياسة واضحة للخصم، وكل خصم يتجاوزها أو بدون مبرر يطلع هنا للمراجعة. الخصومات تستهلك الهامش بصمت.</p>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="f" style="width:200px">أقصى خصم بدون موافقتك %<input type="number" id="dpM" value="${pol.max}" min="0" max="100"></label><label class="f" style="width:220px">أي خصم من هالمبلغ يحتاج موافقتك<input type="number" id="dpB" value="${pol.big}" min="0"></label><button class="btn sm pri" id="dpS">حفظ السياسة</button></div>
-    <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:10px"><span>إجمالي الخصومات <b>${SAR(Math.round(tot))}</b> (${pct(tot, fees)}% من الرسوم)</span><span>${L.length} طالب مخصوم</span><span class="pill a">فوق السياسة ${over.length}</span><span class="pill l">بدون مبرر ${noWhy.length}</span></div></div>
+    <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:10px"><span>إجمالي الخصومات <b>${SAR(Math.round(tot))}</b> (${pcI(tot, fees)}% من الرسوم)</span><span>${L.length} طالب مخصوم</span><span class="pill a">فوق السياسة ${over.length}</span><span class="pill l">بدون مبرر ${noWhy.length}</span></div></div>
     <div class="card"><h3 style="margin-top:0">حسب البرنامج</h3>${Object.entries(byP).map(([p, x]) => `<div class="item"><span class="grow">${esc(p)}</span><span>${x.n} طالب · <b>${SAR(Math.round(x.d))}</b></span></div>`).join("") || `<p class="muted">ما فيه خصومات</p>`}</div>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">تحتاج مراجعة (${over.length + noWhy.filter(x => !over.includes(x)).length})</h3>${over.length + noWhy.length ? `<button class="btn sm pri" id="dsT">📤 مهمة مراجعة للمالية</button>` : ""}</div>
       <div class="list" style="margin-top:8px">${[...new Set([...over, ...noWhy])].map(x => `<div class="item" style="gap:8px;flex-wrap:wrap"><span class="pill ${x.p > pol.max || x.d >= pol.big ? "a" : "l"}">${x.p}%</span><span class="grow"><b>${esc(stuNm(x.a.num))}</b> <span class="muted">· ${esc(x.prog)} · خصم ${SAR(x.d)} من ${SAR(x.fee)}</span><br><span class="muted" style="font-size:13px">${x.why ? "المبرر: " + esc(x.why) : "⚠ بدون مبرر مسجل"}</span></span></div>`).join("") || `<div class="empty">كل الخصومات ضمن السياسة 👌</div>`}</div></div>`;
@@ -9696,9 +9696,9 @@ function cmdGradsV(B){
   const known = GR.filter(g => (g.status || "unknown") !== "unknown"), work = GR.filter(g => ["employed", "own"].includes(g.status)), seek = GR.filter(g => g.status === "seeking" || g.status === "unemployed"), unk = GR.filter(g => (g.status || "unknown") === "unknown");
   const orgs = gmRecs("crm-").map(r => r.org);
   B.innerHTML = `<div class="card"><h2 style="margin-top:0">🎓 مسار الخريجين للتوظيف</h2><p class="muted" style="margin-top:0">نسبة التوظيف أقوى رقم تسويقي عندكم. من سجل الخريجين.</p>
-    <div class="stats">${[["الخريجين", GR.length], ["حالة معروفة", `${known.length} (${pct(known.length, GR.length)}%)`], ["يعملون", `${work.length}`], ["نسبة التوظيف", pct(work.length, known.length) + "%"], ["يبحثون عن عمل", seek.length]].map(([a, b]) => `<div class="stat"><div class="n" style="font-size:18px">${b}</div><div class="l">${a}</div></div>`).join("")}</div>
+    <div class="stats">${[["الخريجين", GR.length], ["حالة معروفة", `${known.length} (${pcI(known.length, GR.length)}%)`], ["يعملون", `${work.length}`], ["نسبة التوظيف", pcI(work.length, known.length) + "%"], ["يبحثون عن عمل", seek.length]].map(([a, b]) => `<div class="stat"><div class="n" style="font-size:18px">${b}</div><div class="l">${a}</div></div>`).join("")}</div>
     <div class="row" style="gap:6px;margin-top:10px">${unk.length ? `<button class="btn sm" id="grU">📤 تحديث حالة ${unk.length} خريج (للقبول)</button>` : ""}${seek.length ? `<button class="btn sm pri" id="grS">📤 ربط الباحثين بالشركاء (تطوير الأعمال)</button>` : ""}</div></div>
-    <div class="card"><h3 style="margin-top:0">حسب البرنامج والسنة</h3><div class="tbl"><table><thead><tr><th class="nm">الدفعة</th><th>خريجين</th><th>معروف</th><th>يعملون</th><th>التوظيف</th></tr></thead><tbody>${Object.entries(by).sort().map(([k, x]) => `<tr><td class="nm">${esc(k)}</td><td>${x.n}</td><td>${x.known}</td><td>${x.w}</td><td><b>${pct(x.w, x.known)}%</b></td></tr>`).join("") || `<tr><td colspan="5" class="muted">ما فيه خريجين مسجلين</td></tr>`}</tbody></table></div></div>`;
+    <div class="card"><h3 style="margin-top:0">حسب البرنامج والسنة</h3><div class="tbl"><table><thead><tr><th class="nm">الدفعة</th><th>خريجين</th><th>معروف</th><th>يعملون</th><th>التوظيف</th></tr></thead><tbody>${Object.entries(by).sort().map(([k, x]) => `<tr><td class="nm">${esc(k)}</td><td>${x.n}</td><td>${x.known}</td><td>${x.w}</td><td><b>${pcI(x.w, x.known)}%</b></td></tr>`).join("") || `<tr><td colspan="5" class="muted">ما فيه خريجين مسجلين</td></tr>`}</tbody></table></div></div>`;
   if ($("#grU")) $("#grU").onclick = e => sendBtn(e.target, () => gmTask("admission", `تحديث حالة التوظيف لـ ${unk.length} خريج`, unk.slice(0, 60).map(g => `- ${g.name || g.id} · ${g.program || ""} · ${g.phone || ""}`).join("\n") + "\n\nالمطلوب: اتصال أو رسالة لكل خريج وتحديث حالته (يعمل/يبحث/يدرس) وجهة العمل في سجل الخريجين.", 14));
   if ($("#grS")) $("#grS").onclick = e => sendBtn(e.target, () => gmTask("business", `توظيف ${seek.length} خريج يبحثون عن عمل`, seek.slice(0, 50).map(g => `- ${g.name || g.id} · ${g.program || ""}${g.gpa ? " · المعدل " + g.gpa : ""}`).join("\n") + `\n\nالجهات المقترحة من قائمة العملاء: ${orgs.slice(0, 15).join("، ") || "—"}\nالمطلوب: إرسال السير الذاتية للجهات، وتنظيم يوم توظيف، وتسجيل النتائج.`, 14));
 }
@@ -9841,7 +9841,7 @@ function cmdExitV(B){
     ...Object.values(S.students || {}).filter(s => s.disabled).map(s => ({k: "s-" + s.num, name: s.name, t: "متدرب موقوف أو منسحب", when: String(s.disabledAt || "").slice(0, 10), prog: (((S.finSet || {}).programs || []).find(p => p.id === ((S.finAcc || {})[s.num] || {}).program) || {}).name || ""}))];
   const R = (G.exits || {}).r || {}, by = {}; L.forEach(x => { const r = (R[x.k] || {}).r || "غير مصنّف"; by[r] = (by[r] || 0) + 1; });
   B.innerHTML = `<div class="card"><h2 style="margin-top:0">🚪 تحليل أسباب الانسحاب</h2><p class="muted" style="margin-top:0">صنّف سبب كل منسحب (من اتصال الخروج)، واكتب كلامه بنفسه. التحليل يطلع أكثر الأسباب، والذكاء الاصطناعي يقرأ الملاحظات ويقترح علاج.</p>
-    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([r, n]) => `<span class="pill ${r === "غير مصنّف" ? "l" : ""}">${esc(r)}: ${n} (${pct(n, L.length)}%)</span>`).join("")}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([r, n]) => `<span class="pill ${r === "غير مصنّف" ? "l" : ""}">${esc(r)}: ${n} (${pcI(n, L.length)}%)</span>`).join("")}</div>
     ${aiOn() ? `<button class="btn sm gold" id="exAi" style="margin-top:8px">✨ تحليل الأسباب واقتراح علاج</button>` : ""}${(G.exits || {}).ai ? `<div class="notice" style="margin-top:8px;white-space:pre-wrap">${esc(G.exits.ai)}</div>` : ""}</div>
     <div class="list">${L.map(x => { const r = R[x.k] || {}; return `<div class="item" style="gap:8px;flex-wrap:wrap"><span class="grow" style="min-width:200px"><b>${esc(x.name || "")}</b> <span class="muted">· ${esc(x.t)}${x.prog ? " · " + esc(x.prog) : ""}${x.when ? " · " + esc(x.when) : ""}</span></span>
       <select data-exr="${esc(x.k)}" style="width:auto"><option value="">السبب…</option>${EXIT_R.map(o => `<option ${r.r === o ? "selected" : ""}>${o}</option>`).join("")}</select><input data-exn="${esc(x.k)}" value="${esc(r.n || "")}" placeholder="كلامه" maxlength="300" style="width:240px"></div>`; }).join("") || `<div class="card empty">ما فيه منسحبين 👌</div>`}</div>`;
@@ -9860,10 +9860,10 @@ function cmdPulseV(B){
   const c = v => v >= 4.2 ? "var(--green)" : v >= 3.5 ? "var(--gold)" : "var(--abs)";
   B.innerHTML = `<div class="card"><h2 style="margin-top:0">💓 نبض الرضا بعد المحاضرة</h2><p class="muted" style="margin-top:0">بعد كل محاضرة يطلع للطالب سؤال بضغطة: «كيف كانت محاضرة اليوم؟» من 1 إلى 5، وهو سري. تعرف المشكلة من أول أسبوع بدل نهاية الفصل. ${W8 ? "آخر 8 أسابيع" : "آخر أسبوعين"}: ${P.length} تقييم. ${W8 ? "" : `<button class="btn sm" id="pu8">عرض 8 أسابيع (يستهلك قراءات أكثر)</button>`}</p></div>
     <div class="card"><div class="tbl"><table><thead><tr><th class="nm">الشعبة</th><th class="nm">المدرب</th>${wks.map(w => `<th>${w.slice(5)}</th>`).join("")}<th>المتوسط</th><th>تقييمات ضعيفة</th></tr></thead><tbody>
-      ${L.map(x => `<tr><td class="nm">${esc(x.g.course)}</td><td class="nm">${esc(tName(x.g.trainerId))}</td>${wks.map(w => { const v = x.w[w]; return v ? `<td style="color:#fff;background:${c(v.s / v.n)}">${(v.s / v.n).toFixed(1)}</td>` : "<td></td>"; }).join("")}<td><b>${(x.s / x.n).toFixed(1)}</b> <span class="muted">(${x.n})</span></td><td class="${x.low / x.n > .25 ? "k-a" : ""}">${pct(x.low, x.n)}%</td></tr>`).join("") || `<tr><td colspan="12" class="muted">ما فيه تقييمات للحين. تظهر للطلاب تلقائياً بعد المحاضرات.</td></tr>`}</tbody></table></div>
+      ${L.map(x => `<tr><td class="nm">${esc(x.g.course)}</td><td class="nm">${esc(tName(x.g.trainerId))}</td>${wks.map(w => { const v = x.w[w]; return v ? `<td style="color:#fff;background:${c(v.s / v.n)}">${(v.s / v.n).toFixed(1)}</td>` : "<td></td>"; }).join("")}<td><b>${(x.s / x.n).toFixed(1)}</b> <span class="muted">(${x.n})</span></td><td class="${x.low / x.n > .25 ? "k-a" : ""}">${pcI(x.low, x.n)}%</td></tr>`).join("") || `<tr><td colspan="12" class="muted">ما فيه تقييمات للحين. تظهر للطلاب تلقائياً بعد المحاضرات.</td></tr>`}</tbody></table></div>
     ${L.filter(x => x.s / x.n < 3.5 && x.n >= 5).length ? `<button class="btn sm pri" id="puT">📤 مهمة للأكاديمية عن الشعب الضعيفة</button>` : ""}</div>`;
   if ($("#pu8")) $("#pu8").onclick = () => { S._pul8 = 1; render(); };
-  if ($("#puT")) $("#puT").onclick = e => sendBtn(e.target, () => gmTask("academic", "شعب رضا الطلاب فيها منخفض", L.filter(x => x.s / x.n < 3.5 && x.n >= 5).map(x => `- ${x.g.course} (${tName(x.g.trainerId)}): ${(x.s / x.n).toFixed(1)} من 5، ضعيف ${pct(x.low, x.n)}%`).join("\n") + "\n\nالمطلوب: زيارة صفية، ولقاء مع المدرب، وخطة تحسين خلال أسبوع.", 7, "high"));
+  if ($("#puT")) $("#puT").onclick = e => sendBtn(e.target, () => gmTask("academic", "شعب رضا الطلاب فيها منخفض", L.filter(x => x.s / x.n < 3.5 && x.n >= 5).map(x => `- ${x.g.course} (${tName(x.g.trainerId)}): ${(x.s / x.n).toFixed(1)} من 5، ضعيف ${pcI(x.low, x.n)}%`).join("\n") + "\n\nالمطلوب: زيارة صفية، ولقاء مع المدرب، وخطة تحسين خلال أسبوع.", 7, "high"));
 }
 // student side: one tap after today's lecture
 function pulseCard(cards, st){
