@@ -8945,27 +8945,30 @@ function outcomeRows(){
       const st = docs.length ? absStats(g, s.id, docs) : {absPct: 0}, att = Math.round(100 - (st.absPct || 0)), mark = typeof mk[s.id] === "number" ? mk[s.id] : null;
       let p = mark != null ? (mark >= 60 ? 97 : 5) : Math.round((att - 50) * 1.9 - (fin[s.sid] === "late" ? 8 : 0) - (warns[s.sid] ? 10 : 0));
       p = Math.max(3, Math.min(97, p));
-      const why = [`حضور ${att}%`, mark != null ? `الدرجة ${mark}` : "", fin[s.sid] === "late" ? "متأخر بالسداد" : "", warns[s.sid] ? `${warns[s.sid]} إنذار` : ""].filter(Boolean);
+      const why = [`الحضور ${att}%`, mark != null ? `الدرجة ${mark}` : "", fin[s.sid] === "late" ? "متأخر في السداد" : "", warns[s.sid] ? `${warns[s.sid]} إنذار غياب` : ""].filter(Boolean);
       return {num: s.sid, name: S.students[s.sid].name, att, mark, p, lv: p >= 75 ? 0 : p >= 45 ? 1 : 2, why}; }).sort((a, b) => a.p - b.p);
-    return {g, held: docs.length, L, red: L.filter(x => x.lv === 2).length, yel: L.filter(x => x.lv === 1).length}; }).sort((a, b) => b.red - a.red || b.yel - a.yel);
+    // most of the section at 0% or under 3 recorded lectures: the records are incomplete, not the students
+    const bad = L.length && (docs.length < 3 || L.filter(x => x.att === 0).length / L.length >= .6);
+    if (bad) L.forEach(x => { x.lv = -1; });
+    return {g, held: docs.length, L, bad, red: L.filter(x => x.lv === 2).length, yel: L.filter(x => x.lv === 1).length}; }).sort((a, b) => b.red - a.red || b.yel - a.yel);
 }
 function cmdOutV(B){
   const G = outcomeRows(); if (!G) return B.innerHTML = cmdWait("بيانات الحضور تتحمل…");
   const red = G.reduce((a, x) => a + x.red, 0), yel = G.reduce((a, x) => a + x.yel, 0), open = S.cmdOutG || "";
   B.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">🎓 توقع نتيجة الطلاب</h2>
     ${red + yel ? `<button class="btn sm pri" id="outAll">📤 إرسال كل المتعثرين للشؤون الأكاديمية</button>` : ""}</div>
-    <p class="muted" style="margin:6px 0 0">لكل شعبة: احتمال النجاح لكل طالب من الحضور والدرجات المرفوعة والإنذارات والسداد. <span class="pill a">خطر ${red}</span> <span class="pill l">يحتاج متابعة ${yel}</span> الأحمر يحتاج تدخل المدرب قبل نهاية المقرر.</p></div>
+    <p class="muted" style="margin:6px 0 0">لكل شعبة: احتمال النجاح لكل طالب من الحضور والدرجات المرفوعة والإنذارات والسداد. <span class="pill a">خطر ${red}</span> <span class="pill l">يحتاج متابعة ${yel}</span> الأحمر يحتاج متابعة المدرب قبل نهاية المقرر. الشعبة اللي أغلب طلابها حضورهم 0% أو سجلاتها أقل من 3 محاضرات ما تنحسب، لأن الغالب إن التحضير ما انسجل في البوابة.</p></div>
     ${G.map(x => `<div class="card" style="padding:10px 12px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;cursor:pointer" data-outg="${esc(x.g.id)}">
       <span class="grow"><b>${esc(x.g.course)}</b> <span class="muted">· ${esc(tName(x.g.trainerId) || "")} · ${x.L.length} طالب · ${x.held} محاضرة مسجلة</span></span>
-      <span>${x.red ? `<span class="pill a">خطر ${x.red}</span>` : ""} ${x.yel ? `<span class="pill l">متابعة ${x.yel}</span>` : ""} ${!x.red && !x.yel ? `<span class="pill p">سليمة</span>` : ""}</span>
+      <span>${x.red ? `<span class="pill a">خطر ${x.red}</span>` : ""} ${x.yel ? `<span class="pill l">متابعة ${x.yel}</span>` : ""} ${x.bad ? `<span class="pill l">سجلات الحضور ناقصة</span>` : !x.red && !x.yel ? `<span class="pill p">سليمة</span>` : ""}</span>
       ${x.red + x.yel ? `<button class="btn sm" data-outs="${esc(x.g.id)}">📤 للأكاديمية</button>` : ""}</div>
-      ${open === x.g.id ? `<div class="list" style="margin-top:8px">${x.L.map(s => `<div class="item" style="gap:8px;flex-wrap:wrap"><span class="pill ${["p", "l", "a"][s.lv]}" style="min-width:52px;text-align:center">${s.p}%</span><span class="grow"><b>${esc(s.name)}</b> <span class="muted">${esc(s.num)}</span><br><span class="muted" style="font-size:13px">${esc(s.why.join(" · "))}</span></span></div>`).join("")}</div>` : ""}</div>`).join("") || `<div class="card empty">ما فيه شعب فيها طلاب</div>`}`;
+      ${open === x.g.id ? `<div class="list" style="margin-top:8px">${x.L.map(s => `<div class="item" style="gap:8px;flex-wrap:wrap"><span class="pill ${s.lv < 0 ? "" : ["p", "l", "a"][s.lv]}" style="min-width:52px;text-align:center">${s.lv < 0 ? "—" : s.p + "%"}</span><span class="grow"><b>${esc(s.name)}</b> <span class="muted">${esc(s.num)}</span><br><span class="muted" style="font-size:13px">${esc(s.why.join(" · "))}</span></span></div>`).join("")}</div>` : ""}</div>`).join("") || `<div class="card empty">ما فيه شعب فيها طلاب</div>`}`;
   B.querySelectorAll("[data-outg]").forEach(b => b.onclick = e => { if (e.target.closest("[data-outs]")) return; S.cmdOutG = open === b.dataset.outg ? "" : b.dataset.outg; render(); });
-  const txt = x => `${x.g.course} (${tName(x.g.trainerId) || "—"}):\n` + x.L.filter(s => s.lv).map(s => `- ${s.name} (${s.num}) احتمال النجاح ${s.p}% — ${s.why.join("، ")}`).join("\n");
+  const txt = x => `مقرر ${x.g.course} مع المدرب ${tName(x.g.trainerId) || "—"}:\n` + x.L.filter(s => s.lv > 0).map(s => `- ${s.name} (${s.num}): ${s.why.join("، ")}`).join("\n");
   B.querySelectorAll("[data-outs]").forEach(b => b.onclick = () => sendBtn(b, async () => { const x = G.find(y => y.g.id === b.dataset.outs);
-    await gmTask("academic", `متعثرين في ${x.g.course}: ${x.red + x.yel} طالب`, txt(x) + "\n\nالمطلوب: تواصل المدرب مع كل طالب، خطة تعويض للغياب، وإبلاغ ولي الأمر عند الحاجة. اكتبوا النتيجة في تقرير الإنجاز.", 5, x.red ? "high" : "normal"); }));
+    await gmTask("academic", `متابعة طلاب مقرر ${x.g.course} (${x.red + x.yel} طالب)`, "نأمل متابعة الطلاب التالية أسماؤهم بسبب انخفاض حضورهم أو تأخرهم في السداد:\n\n" + txt(x) + "\n\nالمطلوب: التواصل مع كل طالب لمعرفة السبب، والاتفاق معه على تعويض ما فاته مع المدرب، وإبلاغ ولي أمره عند الحاجة. نأمل كتابة ما تم في تقرير الإنجاز.", 5, x.red ? "high" : "normal"); }));
   if ($("#outAll")) $("#outAll").onclick = e => sendBtn(e.target, async () => { const L = G.filter(x => x.red + x.yel);
-    await gmTask("academic", `خطة إنقاذ المتعثرين: ${red + yel} طالب في ${L.length} شعبة`, L.map(txt).join("\n\n").slice(0, 2700) + "\n\nالمطلوب: خطة لكل شعبة خلال أسبوع.", 7, red ? "high" : "normal"); });
+    await gmTask("academic", `متابعة الطلاب المتعثرين (${red + yel} طالب في ${L.length} شعب)`, ("نأمل متابعة الطلاب التالية أسماؤهم بسبب انخفاض حضورهم أو تأخرهم في السداد:\n\n" + L.map(txt).join("\n\n")).slice(0, 2650) + "\n\nالمطلوب: خطة متابعة لكل شعبة خلال أسبوع بالتنسيق مع المدربين، وكتابة ما تم في تقرير الإنجاز.", 7, red ? "high" : "normal"); });
 }
 
 // ---------- 3) فحص الحوكمة الذاتي (GRC) ----------
@@ -9020,7 +9023,7 @@ function cmdGovV(B, {risk, cash}){
       <span style="font-size:18px">${c.s === 100 ? "🟢" : c.s >= 50 ? "🟡" : "🔴"}</span><span class="grow"><b>${esc(c.t)}</b><br><span class="muted" style="font-size:13px">${esc(c.det)}</span></span>
       ${c.s < 100 ? `<button class="btn sm" data-govt="${C.indexOf(c)}">📤 ${esc(TASK_TO[c.dept] || c.dept)}</button>` : ""}</div>`).join("")}</div></div>`).join("")}`;
   B.querySelectorAll("[data-govt]").forEach(b => b.onclick = () => sendBtn(b, () => { const c = C[Number(b.dataset.govt)];
-    return gmTask(c.dept, `معالجة ملاحظة حوكمة: ${c.t}`, `نتيجة الفحص الذاتي (${GOV_P[c.p]}): ${c.det}.\nالمطلوب: معالجة السبب، وكتابة الإجراء المتخذ وما يمنع تكراره في تقرير الإنجاز.`, 7, c.s === 0 ? "high" : "normal"); }));
+    return gmTask(c.dept, `ملاحظة من الفحص الدوري: ${c.t}`, `نتيجة الفحص الذاتي (${GOV_P[c.p]}): ${c.det}.\nالمطلوب: معالجة السبب، وكتابة الإجراء المتخذ وما يمنع تكراره في تقرير الإنجاز.`, 7, c.s === 0 ? "high" : "normal"); }));
   $("#govSave").onclick = e => sendBtn(e.target, async () => { await setDoc(ref("gm/gov-" + today()), {day: today(), at: new Date().toISOString(), all, g: sc("g"), r: sc("r"), c: sc("c"), items: C.map(c => ({p: c.p, t: c.t, s: c.s, det: c.det}))}); cmdReload("gm"); }, "انحفظت ✓");
   $("#govP").onclick = () => printFinList("تقرير الفحص الذاتي للحوكمة والمخاطر والامتثال", [["التاريخ", esc(bothDates(today()))], ["الإجمالي", all + "%"], ["الحوكمة", sc("g") + "%"], ["المخاطر", sc("r") + "%"], ["الامتثال", sc("c") + "%"]],
     ["المحور", "البند", "النتيجة", "التفاصيل", "المسؤول"], C.map(c => [tdC(GOV_P[c.p]), tdN(c.t), tdC(c.s === 100 ? "مستوفى" : c.s >= 50 ? "جزئي" : "غير مستوفى"), tdN(c.det), tdN(TASK_TO[c.dept] || c.dept)]), "", true);
@@ -9086,7 +9089,7 @@ function cmdInspV(B){
     <div class="row" style="gap:10px;align-items:center"><b style="font-size:28px">${all}%</b><div class="grow">${bar(all)}</div></div></div>
     <div class="list">${C.map((c, i) => `<div class="item" style="gap:8px;flex-wrap:wrap"><span class="pill ${c.s >= 90 ? "p" : c.s >= 60 ? "l" : "a"}" style="min-width:52px;text-align:center">${c.s}%</span>
       <span class="grow"><b>${esc(c.t)}</b><br><span class="muted" style="font-size:13px">${esc(c.det)}</span></span>${c.s < 100 ? `<button class="btn sm" data-ins="${i}">📤 ${esc(TASK_TO[c.dept] || c.dept)}</button>` : ""}</div>`).join("")}</div>`;
-  const task = c => gmTask(c.dept, `جاهزية زيارة المؤسسة: ${c.t}`, `الوضع الحالي: ${c.det}.\nالمطلوب: ${c.fix}.`, 7, c.s < 60 ? "high" : "normal");
+  const task = c => gmTask(c.dept, `استعداد لزيارة المؤسسة العامة: ${c.t}`, `الوضع الحالي: ${c.det}.\nالمطلوب: ${c.fix}.`, 7, c.s < 60 ? "high" : "normal");
   B.querySelectorAll("[data-ins]").forEach(b => b.onclick = () => sendBtn(b, () => task(C[Number(b.dataset.ins)])));
   if ($("#inSend")) $("#inSend").onclick = e => sendBtn(e.target, async () => { for (const c of C.filter(c => c.s < 100)) await task(c); }, "انرسلت النواقص ✓");
   $("#inP").onclick = () => printFinList("قائمة التحقق لزيارة المؤسسة العامة للتدريب التقني والمهني", [["التاريخ", esc(bothDates(today()))], ["الجاهزية", all + "%"]], ["#", "البند", "النسبة", "الوضع", "المسؤول", "✓"],
@@ -9199,7 +9202,7 @@ function cmdFunV(B){
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">⏳ عالقين أكثر من أسبوع (${stuck.length})</h3>${stuck.length ? `<button class="btn sm pri" id="fnSend">📤 مهمة للقبول والتسجيل</button>` : ""}</div>
       <div class="list" style="margin-top:8px">${stuck.slice(0, 50).map(a => `<div class="item" style="gap:8px;flex-wrap:wrap"><span class="pill ${APP_ST[a.status][1]}">${esc(APP_ST[a.status][0])}</span><span class="grow"><b>${esc(a.name || "—")}</b> <span class="muted">· ${esc(a.programName || "")} · آخر حركة ${esc(String(a.updatedAt || a.createdAt).slice(0, 10))}</span></span></div>`).join("") || `<div class="empty">ما فيه طلبات عالقة 👌</div>`}</div></div>`;
   B.querySelectorAll("[data-fp]").forEach(b => b.onclick = () => { S.cmdFP = b.dataset.fp; render(); });
-  if ($("#fnSend")) $("#fnSend").onclick = e => sendBtn(e.target, () => gmTask("admission", `${stuck.length} طلب التحاق عالق أكثر من أسبوع`, stuck.slice(0, 40).map(a => `- ${a.name} · ${a.programName || ""} · ${APP_ST[a.status][0]} من ${String(a.updatedAt || a.createdAt).slice(0, 10)}`).join("\n") + "\n\nالمطلوب: تواصل مع كل متقدم خلال يومين وتحديث حالته في البوابة (يكمل أو ينسحب).", 3, "high"));
+  if ($("#fnSend")) $("#fnSend").onclick = e => sendBtn(e.target, () => gmTask("admission", `متابعة ${stuck.length} طلب التحاق بدون تحديث من أسبوع`, stuck.slice(0, 40).map(a => `- ${a.name} · ${a.programName || ""} · ${APP_ST[a.status][0]} من ${String(a.updatedAt || a.createdAt).slice(0, 10)}`).join("\n") + "\n\nالمطلوب: تواصل مع كل متقدم خلال يومين وتحديث حالته في البوابة (يكمل أو ينسحب).", 3, "high"));
 }
 
 // ---------- 10) توقع الطاقة الاستيعابية ----------
@@ -9345,7 +9348,7 @@ function cmdRiskRegV(B){
         ${x ? `<br><span style="font-size:14px">${br ? "🔴" : "🟢"} ${esc(x.n)}: <b>${kpiTxt(r.kri)}</b> (الحد ${r.dir === "lt" ? "أقل من" : "أعلى من"} ${esc(r.thr)})</span>` : ""}${r.ctrl ? `<br><span class="muted" style="font-size:13px;white-space:pre-wrap">${esc(r.ctrl)}</span>` : ""}</span>
         ${br ? `<button class="btn sm pri" data-rksend="${esc(r.id)}">📤 تصعيد للمالك</button>` : ""}</div>`; },
     after: (B2, L) => B2.querySelectorAll("[data-rksend]").forEach(b => b.onclick = () => sendBtn(b, () => { const r = L.find(x => x.id === b.dataset.rksend), x = kpiCat()[r.kri];
-      return gmTask(r.owner || "admin", `تجاوز مؤشر خطر: ${r.title}`, `مؤشر «${x.n}» وصل ${kpiTxt(r.kri)} وتجاوز الحد (${r.thr}).\nالضوابط الحالية: ${r.ctrl || "—"}\nالمطلوب: تحليل السبب وخطة معالجة بمواعيد خلال 3 أيام.`, 3, "high"); }))});
+      return gmTask(r.owner || "admin", `ارتفاع مؤشر: ${r.title}`, `مؤشر «${x.n}» وصل ${kpiTxt(r.kri)} وتجاوز الحد (${r.thr}).\nالضوابط الحالية: ${r.ctrl || "—"}\nالمطلوب: تحليل السبب وخطة معالجة بمواعيد خلال 3 أيام.`, 3, "high"); }))});
 }
 
 // ---------- 2) تقويم الالتزامات النظامية وملف الأدلة ----------
@@ -9828,7 +9831,7 @@ function cmdPlanV(B){
       <div class="row" style="gap:6px;margin-top:6px"><span class="grow"></span><button class="btn sm" data-spd="${esc(p.id)}">✓ إغلاق الخطة</button></div></div>`; }).join("") || `<p class="muted" style="margin:0">ما فيه خطط مفتوحة</p>`}</div>`;
   B.querySelectorAll("[data-spn]").forEach(b => b.onclick = () => { const [num, gid] = b.dataset.spn.split("|"), s = red.find(x => x.num === num && x.g.id === gid), steps = mk(s);
     sendBtn(b, async () => { await gmPut("sp-" + num + "-" + gid, {num, gid, name: s.name, course: s.g.course, p0: s.p, steps, status: "open", at: new Date().toISOString()});
-      for (const to of [...new Set(steps.map(x => x.to))]) await gmTask(to, `خطة نجاح: ${s.name} (${s.g.course})`, `احتمال النجاح ${s.p}% — ${s.why.join("، ")}\nالمطلوب منكم:\n` + steps.filter(x => x.to === to).map(x => "- " + x.t).join("\n") + "\n\nاكتبوا ما تم في تقرير الإنجاز.", 7, "high"); }, "انشأت الخطة ووزعت المهام ✓"); });
+      for (const to of [...new Set(steps.map(x => x.to))]) await gmTask(to, `متابعة الطالب ${s.name} في مقرر ${s.g.course}`, `وضع الطالب: ${s.why.join("، ")}.\nالمطلوب منكم:\n` + steps.filter(x => x.to === to).map(x => "- " + x.t).join("\n") + "\n\nاكتبوا ما تم في تقرير الإنجاز.", 7, "high"); }, "انشأت الخطة ووزعت المهام ✓"); });
   B.querySelectorAll("[data-sps]").forEach(c => c.onchange = () => { const [id, i] = c.dataset.sps.split("|"), p = G[id], steps = clone(p.steps); steps[i].done = c.checked; gmPut(id, {steps}, true).catch(e => toast(cmdErr(e.code))); });
   B.querySelectorAll("[data-spd]").forEach(b => b.onclick = () => sendBtn(b, () => gmPut(b.dataset.spd, {status: "done", doneAt: new Date().toISOString(), p1: now[G[b.dataset.spd].num + "|" + G[b.dataset.spd].gid] ?? null}, true), "انقفلت"));
 }
@@ -9863,7 +9866,7 @@ function cmdPulseV(B){
       ${L.map(x => `<tr><td class="nm">${esc(x.g.course)}</td><td class="nm">${esc(tName(x.g.trainerId))}</td>${wks.map(w => { const v = x.w[w]; return v ? `<td style="color:#fff;background:${c(v.s / v.n)}">${(v.s / v.n).toFixed(1)}</td>` : "<td></td>"; }).join("")}<td><b>${(x.s / x.n).toFixed(1)}</b> <span class="muted">(${x.n})</span></td><td class="${x.low / x.n > .25 ? "k-a" : ""}">${pcI(x.low, x.n)}%</td></tr>`).join("") || `<tr><td colspan="12" class="muted">ما فيه تقييمات للحين. تظهر للطلاب تلقائياً بعد المحاضرات.</td></tr>`}</tbody></table></div>
     ${L.filter(x => x.s / x.n < 3.5 && x.n >= 5).length ? `<button class="btn sm pri" id="puT">📤 مهمة للأكاديمية عن الشعب الضعيفة</button>` : ""}</div>`;
   if ($("#pu8")) $("#pu8").onclick = () => { S._pul8 = 1; render(); };
-  if ($("#puT")) $("#puT").onclick = e => sendBtn(e.target, () => gmTask("academic", "شعب رضا الطلاب فيها منخفض", L.filter(x => x.s / x.n < 3.5 && x.n >= 5).map(x => `- ${x.g.course} (${tName(x.g.trainerId)}): ${(x.s / x.n).toFixed(1)} من 5، ضعيف ${pcI(x.low, x.n)}%`).join("\n") + "\n\nالمطلوب: زيارة صفية، ولقاء مع المدرب، وخطة تحسين خلال أسبوع.", 7, "high"));
+  if ($("#puT")) $("#puT").onclick = e => sendBtn(e.target, () => gmTask("academic", "شعب تقييم الطلاب لها منخفض", L.filter(x => x.s / x.n < 3.5 && x.n >= 5).map(x => `- ${x.g.course} (${tName(x.g.trainerId)}): ${(x.s / x.n).toFixed(1)} من 5، ضعيف ${pcI(x.low, x.n)}%`).join("\n") + "\n\nالمطلوب: زيارة صفية، ولقاء مع المدرب، وخطة تحسين خلال أسبوع.", 7, "high"));
 }
 // student side: one tap after today's lecture
 function pulseCard(cards, st){
