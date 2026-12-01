@@ -8882,7 +8882,7 @@ async function cmdDreg(force){ return drGet("cmd:all", collection(db, "dreg"), f
 function cmdLoad(key, fn, fb){
   S._cl = S._cl || {};
   const c = S._cl[key];
-  if (c && c.ok && !(Date.now() - c.t > 300000 && !c.re)) return c.v;
+  if (c && c.ok && !(key === "gm" && Date.now() - c.t > 300000 && !c.re)) return c.v;
   if (c && c.ok) { c.re = 1; fn().then(v => { S._cl[key] = {ok: 1, v, t: Date.now()}; if (key === "gm") S._gm = {t: Date.now(), v}; }).catch(() => { c.re = 0; c.t = Date.now(); }); return c.v; }
   if (!c) { S._cl[key] = {}; fn().then(v => { S._cl[key] = {ok: 1, v, t: Date.now()}; }).catch(e => { console.error(e); if (e.code === "permission-denied") toast("ما فيه صلاحية — حدّث قواعد Firebase"); S._cl[key] = {ok: 1, v: fb, err: e.code || 1}; }).finally(() => { if (S.aTab === "cmd" && !busyEditing()) render(); }); }
   return null;
@@ -9409,7 +9409,8 @@ function cmdLedgerV(B){
 
 // ---------- 4) مراجعة الصلاحيات وفصل المهام ----------
 function cmdAccessV(B){
-  const G = cmdLoad("gm", () => gmAll(), {}), LG = cmdLoad("logs1500", () => getDocs(query(collection(db, "logs"), orderBy("at", "desc"), limit(1500))).then(sn => sn.docs.map(d => d.data())), []);
+  if (!S._accGo && !(S._cl || {}).logs500) { B.innerHTML = `<div class="card"><h2 style="margin-top:0">🔐 مراجعة الصلاحيات وفصل المهام</h2><p class="muted">تحلل آخر 500 عملية في السجل (تستهلك 500 قراءة من Firebase)، فشغّلها وقت المراجعة الربع سنوية بس.</p><button class="btn pri" id="acGo">ابدأ المراجعة</button></div>`; $("#acGo").onclick = () => { S._accGo = 1; render(); }; return; }
+  const G = cmdLoad("gm", () => gmAll(), {}), LG = cmdLoad("logs500", () => getDocs(query(collection(db, "logs"), orderBy("at", "desc"), limit(500))).then(sn => sn.docs.map(d => d.data())), []);
   if (!G || !LG) return B.innerHTML = cmdWait("يحلل سجل العمليات…");
   const who = {}; LG.forEach(l => { const k = l.who || l.role || "—", at = tsDate(l.at); const w = who[k] = who[k] || {n: 0, last: null, fin: 0, off: 0, roles: new Set()}; w.n++; if (l.role) w.roles.add(l.role); if (at && (!w.last || at > w.last)) w.last = at;
     if (/دفع|سند|مصروف|راتب|عمولة|خصم/.test((l.action || "") + (l.details || ""))) w.fin++; if (at) { const h = (at.getUTCHours() + 3) % 24; if (h < 5) w.off++; } });
@@ -9853,14 +9854,15 @@ function cmdExitV(B){
 
 // ---------- 27) نبض الرضا بعد كل محاضرة ----------
 function cmdPulseV(B){
-  const P = cmdLoad("pulse", () => getDocs(query(collection(db, "pulse"), where("date", ">=", dAdd(today(), -56)))).then(sn => sn.docs.map(d => d.data())), []); if (!P) return B.innerHTML = cmdWait();
+  const W8 = !!S._pul8, P = cmdLoad(W8 ? "pulse8" : "pulse2", () => getDocs(query(collection(db, "pulse"), where("date", ">=", dAdd(wkStart(), W8 ? -49 : -7)), limit(W8 ? 4000 : 1500))).then(sn => sn.docs.map(d => d.data())), []); if (!P) return B.innerHTML = cmdWait();
   const by = {}; P.forEach(p => { const g = S.groups[p.groupId]; if (!g) return; const x = by[g.id] = by[g.id] || {g, w: {}, n: 0, s: 0, low: 0}; const wk = wkStart(p.date); x.w[wk] = x.w[wk] || {n: 0, s: 0}; x.w[wk].n++; x.w[wk].s += p.r; x.n++; x.s += p.r; if (p.r <= 2) x.low++; });
-  const wks = [0, 1, 2, 3, 4, 5, 6, 7].map(i => dAdd(wkStart(), -7 * i)).reverse(), L = Object.values(by).sort((a, b) => a.s / a.n - b.s / b.n);
+  const wks = (W8 ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 1]).map(i => dAdd(wkStart(), -7 * i)).reverse(), L = Object.values(by).sort((a, b) => a.s / a.n - b.s / b.n);
   const c = v => v >= 4.2 ? "var(--green)" : v >= 3.5 ? "var(--gold)" : "var(--abs)";
-  B.innerHTML = `<div class="card"><h2 style="margin-top:0">💓 نبض الرضا بعد المحاضرة</h2><p class="muted" style="margin-top:0">بعد كل محاضرة يطلع للطالب سؤال بضغطة: «كيف كانت محاضرة اليوم؟» من 1 إلى 5، وهو سري. تعرف المشكلة من أول أسبوع بدل نهاية الفصل. آخر 8 أسابيع: ${P.length} تقييم.</p></div>
+  B.innerHTML = `<div class="card"><h2 style="margin-top:0">💓 نبض الرضا بعد المحاضرة</h2><p class="muted" style="margin-top:0">بعد كل محاضرة يطلع للطالب سؤال بضغطة: «كيف كانت محاضرة اليوم؟» من 1 إلى 5، وهو سري. تعرف المشكلة من أول أسبوع بدل نهاية الفصل. ${W8 ? "آخر 8 أسابيع" : "آخر أسبوعين"}: ${P.length} تقييم. ${W8 ? "" : `<button class="btn sm" id="pu8">عرض 8 أسابيع (يستهلك قراءات أكثر)</button>`}</p></div>
     <div class="card"><div class="tbl"><table><thead><tr><th class="nm">الشعبة</th><th class="nm">المدرب</th>${wks.map(w => `<th>${w.slice(5)}</th>`).join("")}<th>المتوسط</th><th>تقييمات ضعيفة</th></tr></thead><tbody>
       ${L.map(x => `<tr><td class="nm">${esc(x.g.course)}</td><td class="nm">${esc(tName(x.g.trainerId))}</td>${wks.map(w => { const v = x.w[w]; return v ? `<td style="color:#fff;background:${c(v.s / v.n)}">${(v.s / v.n).toFixed(1)}</td>` : "<td></td>"; }).join("")}<td><b>${(x.s / x.n).toFixed(1)}</b> <span class="muted">(${x.n})</span></td><td class="${x.low / x.n > .25 ? "k-a" : ""}">${pct(x.low, x.n)}%</td></tr>`).join("") || `<tr><td colspan="12" class="muted">ما فيه تقييمات للحين. تظهر للطلاب تلقائياً بعد المحاضرات.</td></tr>`}</tbody></table></div>
     ${L.filter(x => x.s / x.n < 3.5 && x.n >= 5).length ? `<button class="btn sm pri" id="puT">📤 مهمة للأكاديمية عن الشعب الضعيفة</button>` : ""}</div>`;
+  if ($("#pu8")) $("#pu8").onclick = () => { S._pul8 = 1; render(); };
   if ($("#puT")) $("#puT").onclick = e => sendBtn(e.target, () => gmTask("academic", "شعب رضا الطلاب فيها منخفض", L.filter(x => x.s / x.n < 3.5 && x.n >= 5).map(x => `- ${x.g.course} (${tName(x.g.trainerId)}): ${(x.s / x.n).toFixed(1)} من 5، ضعيف ${pct(x.low, x.n)}%`).join("\n") + "\n\nالمطلوب: زيارة صفية، ولقاء مع المدرب، وخطة تحسين خلال أسبوع.", 7, "high"));
 }
 // student side: one tap after today's lecture
@@ -9992,9 +9994,10 @@ function cmdTab(el){
   if (!S.allAtt && !S._attLoading) { S._attLoading = true; loadAllAtt().then(() => { S._cmdRiskC = null; if (S.aTab === "cmd" && !busyEditing()) render(); }).catch(() => {}).finally(() => { S._attLoading = false; }); }
   if (!S.finAcc || !S.pays) { el.innerHTML = `<div class="card"><p class="muted" style="margin:0">⏳ جاري تحميل البيانات المالية…</p></div>`; return; }
   const t = S.cmdT || "today", risk = cmdRisk(), cash = cmdCash(), anom = cmdAnom();
-  el.innerHTML = `<div class="card" style="padding:10px"><div class="row" style="gap:6px;flex-wrap:wrap">${CMD_G.map(([g, n, ks]) => `<button class="btn ${ks.includes(t) ? "pri" : ""}" data-cmg="${g}">${n}</button>`).join("")}<span style="flex-basis:100%;height:0"></span>${((CMD_G.find(x => x[2].includes(t)) || CMD_G[0])[2]).map(k => `<button class="btn sm ${t === k ? "gold" : ""}" data-cmt="${k}">${(CMD_T.find(x => x[0] === k) || [, k])[1]}</button>`).join("")}</div>
+  el.innerHTML = `<div class="card" style="padding:10px"><div class="row" style="gap:6px;flex-wrap:wrap">${CMD_G.map(([g, n, ks]) => `<button class="btn ${ks.includes(t) ? "pri" : ""}" data-cmg="${g}">${n}</button>`).join("")}<button class="btn sm" id="cmdRf" title="يعيد تحميل بيانات هالأدوات (يستهلك قراءات)">🔄</button><span style="flex-basis:100%;height:0"></span>${((CMD_G.find(x => x[2].includes(t)) || CMD_G[0])[2]).map(k => `<button class="btn sm ${t === k ? "gold" : ""}" data-cmt="${k}">${(CMD_T.find(x => x[0] === k) || [, k])[1]}</button>`).join("")}</div>
     ${!S.allAtt ? `<p class="muted" style="margin:6px 0 0;font-size:13px">⏳ بيانات الحضور تتحمل، وبعدها تكتمل الأرقام.</p>` : ""}</div><div id="cmdB"></div>`;
   el.querySelectorAll("[data-cmt]").forEach(b => b.onclick = () => { S.cmdT = b.dataset.cmt; S._gmEd = null; render(); });
+  $("#cmdRf").onclick = () => { S._cl = {}; S._gm = null; S._cmdLogs = null; S._kpiC = null; Object.keys(S.dr || {}).forEach(k => { S.dr[k].t = 0; }); toast("يتحدث…"); render(); };
   el.querySelectorAll("[data-cmg]").forEach(b => b.onclick = () => { S.cmdT = CMD_G.find(x => x[0] === b.dataset.cmg)[2][0]; S._gmEd = null; render(); });
   const B = $("#cmdB");
   ({today: cmdTodayV, risk: cmdRiskV, cash: cmdCashV, sim: cmdSimV, anom: cmdAnomV, health: cmdHealthV, demand: cmdDemandV, late: cmdLateV, ask: cmdAskV, riskreg: cmdRiskRegV, obl: cmdOblV, ledger: cmdLedgerV, access: cmdAccessV, audit: cmdAuditV, ecc: cmdEccV, bcp: cmdBcpV, owner: cmdOwnerV, okr: cmdOkrV, trq: cmdTrqV, disc: cmdDiscV, staff: cmdStaffV, nl: cmdNlV, crm: cmdCrmV, tender: cmdTenderV, radar: B => cmdIntelV(B, "radar"), comp: B => cmdIntelV(B, "comp"), rep: B => cmdIntelV(B, "rep"), grads: cmdGradsV, wa: cmdWaV, twin: cmdTwinV, sched: cmdSchedV, subs: cmdSubsV, exq: cmdExqV, plan: cmdPlanV, exit: cmdExitV, pulse: cmdPulseV, col: cmdColV, out: cmdOutV, gov: cmdGovV, con: cmdConV, insp: cmdInspV, profit: cmdProfitV, dec: cmdDecV, price: cmdPriceV, fun: cmdFunV, cap: cmdCapV, sign: cmdSignV})[t](B, {risk, cash, anom});
