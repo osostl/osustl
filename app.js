@@ -8810,10 +8810,11 @@ function printFinList(title, info, head, rows, total, land){
 }
 const tdN = v => `<td class="n">${esc(v ?? "")}</td>`, tdC = v => `<td>${esc(v ?? "")}</td>`;
 const stuNm = (num, p) => (S.students[num] || {}).name || (p && p.name) || ((S.finAcc || {})[num] || {}).name || "طالب محذوف";
-function printMonthPaid(m){
-  const L = (S.pays || []).filter(p => !p.void && (p.date || "").startsWith(m)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || String(a.receiptNo || "").localeCompare(String(b.receiptNo || "")));
+function printMonthPaid(m, to){
+  const inR = d => to ? d >= m && d <= to : d.startsWith(m);
+  const L = (S.pays || []).filter(p => !p.void && inR(p.date || "")).sort((a, b) => (a.date || "").localeCompare(b.date || "") || String(a.receiptNo || "").localeCompare(String(b.receiptNo || "")));
   const tot = sumAmt(L), byM = {}; L.forEach(p => byM[p.method || "—"] = (byM[p.method || "—"] || 0) + Number(p.amount || 0));
-  printFinList(`محصّل شهر ${m}`, [["عدد الدفعات", L.length], ["عدد الطلاب", new Set(L.map(p => p.num)).size], ["الإجمالي", SAR(tot)], ["حسب الطريقة", Object.entries(byM).map(([k, v]) => `${esc(k)}: ${SAR(v)}`).join(" · ")]],
+  printFinList(to ? `المحصّل من ${m} إلى ${to}` : `محصّل شهر ${m}`, [["عدد الدفعات", L.length], ["عدد الطلاب", new Set(L.map(p => p.num)).size], ["الإجمالي", SAR(tot)], ["حسب الطريقة", Object.entries(byM).map(([k, v]) => `${esc(k)}: ${SAR(v)}`).join(" · ")]],
     ["#", "التاريخ", "الرقم", "الاسم", "الطريقة", "رقم السند", "المبلغ"],
     L.map((p, i) => [tdC(i + 1), tdC(p.date), tdC(p.num), tdN(stuNm(p.num, p)), tdC(p.method), tdC(p.receiptNo), `<td><b>${SAR(p.amount)}</b></td>`]),
     `<tr><td colspan="6" class="n"><b>المجموع</b></td><td><b>${SAR(tot)}</b></td></tr>`, true);
@@ -8892,6 +8893,13 @@ function finSummary(el){ ensureFin();
       <div class="stat"><div class="n" style="color:${monthFlow(m).net < 0 ? "var(--abs)" : "var(--green)"}">${SAR(monthFlow(m).net)}</div><div class="l">صافي هذا الشهر</div><button class="btn sm" data-fsp="net" style="margin-top:6px">🖨 طباعة الكشف</button></div>
       <div class="stat"><div class="n">${rows.filter(r => r.st.status === "none").length}</div><div class="l">طلاب بدون خطة سداد</div><button class="btn sm" data-fsp="none" style="margin-top:6px">🖨 طباعة الكشف</button></div>
     </div>
+    <div class="card" style="background:var(--bg);margin:12px 0 0;padding:12px"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <b style="align-self:center">📅 المحصّل لفترة تحددها</b>
+      <label class="f" style="width:160px">من<input type="date" id="fsF" value="${esc(S.fsFrom || m + "-01")}"></label>
+      <label class="f" style="width:160px">إلى<input type="date" id="fsT" value="${esc(S.fsTo || today())}"></label>
+      <button class="btn sm" data-fsr="m">هذا الشهر</button><button class="btn sm" data-fsr="pm">الشهر الماضي</button>
+      <button class="btn sm" id="fsRP">🖨 طباعة</button><button class="btn sm" id="fsRX">Excel</button></div>
+      <div id="fsRO" style="margin-top:8px"></div></div>
     <div id="fsMonL" style="display:none;margin-top:10px">${(() => {
       const L = live.filter(p => (p.date || "").startsWith(m)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || String(b.receiptNo || "").localeCompare(String(a.receiptNo || "")));
       const byM = {}; L.forEach(p => byM[p.method || "—"] = (byM[p.method || "—"] || 0) + Number(p.amount || 0));
@@ -8917,6 +8925,17 @@ function finSummary(el){ ensureFin();
   if ($("#fsMonX")) $("#fsMonX").onclick = () => { const L = live.filter(p => (p.date || "").startsWith(m)).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
     excelDownload(`محصل شهر ${m}`, [{title: "المحصل", rows: [[INST_AR], [`محصّل شهر ${m}`], [], ["التاريخ", "الرقم الأكاديمي", "الاسم", "المبلغ", "الطريقة", "رقم السند", "المرجع", "ملاحظة"], ...L.map(p => [p.date || "", p.num || "", (S.students[p.num] || {}).name || p.name || "", Number(p.amount) || 0, p.method || "", p.receiptNo || "", p.ref || "", p.note || ""]), [], ["", "", "المجموع", Math.round(L.reduce((a, p) => a + Number(p.amount || 0), 0) * 100) / 100]], widths: [12, 14, 28, 12, 14, 10, 18, 30]}]); };
   if ($("#fsPre")) $("#fsPre").onclick = () => { const x = $("#fsPreL"); x.style.display = x.style.display === "none" ? "" : "none"; };
+  const rangeDraw = () => { const f = $("#fsF").value, t = $("#fsT").value; S.fsFrom = f; S.fsTo = t; if (!f || !t || f > t) { $("#fsRO").innerHTML = `<span class="muted">اختر تاريخ «من» قبل «إلى»</span>`; return; }
+    const L = live.filter(p => (p.date || "") >= f && (p.date || "") <= t), byM = {}; L.forEach(p => byM[p.method || "—"] = (byM[p.method || "—"] || 0) + Number(p.amount || 0));
+    $("#fsRO").innerHTML = `<div class="stats"><div class="stat"><div class="n">${SAR(sumAmt(L))}</div><div class="l">المحصّل من ${esc(f)} إلى ${esc(t)}</div></div><div class="stat"><div class="n">${L.length}</div><div class="l">دفعة من ${new Set(L.map(p => p.num)).size} طالب</div></div></div>
+      <p class="muted" style="margin:6px 0 0">${Object.entries(byM).map(([k, v]) => `${esc(k)}: <b>${SAR(v)}</b>`).join(" · ") || "ما فيه دفعات في هالفترة"}</p>`; };
+  rangeDraw(); $("#fsF").onchange = rangeDraw; $("#fsT").onchange = rangeDraw;
+  el.querySelectorAll("[data-fsr]").forEach(b => b.onclick = () => { const d = new Date(today() + "T12:00:00"); if (b.dataset.fsr === "pm") d.setMonth(d.getMonth() - 1);
+    const y = d.getFullYear(), mo = String(d.getMonth() + 1).padStart(2, "0"), last = new Date(y, d.getMonth() + 1, 0).getDate();
+    $("#fsF").value = `${y}-${mo}-01`; $("#fsT").value = b.dataset.fsr === "m" ? today() : `${y}-${mo}-${String(last).padStart(2, "0")}`; rangeDraw(); });
+  $("#fsRP").onclick = () => { if (S.fsFrom && S.fsTo && S.fsFrom <= S.fsTo) printMonthPaid(S.fsFrom, S.fsTo); };
+  $("#fsRX").onclick = () => { const f = S.fsFrom, t = S.fsTo; if (!f || !t || f > t) return; const L = live.filter(p => (p.date || "") >= f && (p.date || "") <= t).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    excelDownload(`المحصل ${f} إلى ${t}`, [{title: "المحصل", rows: [[INST_AR], [`المحصّل من ${f} إلى ${t}`], [], ["التاريخ", "الرقم الأكاديمي", "الاسم", "المبلغ", "الطريقة", "رقم السند", "المرجع", "ملاحظة"], ...L.map(p => [p.date || "", p.num || "", (S.students[p.num] || {}).name || p.name || "", Number(p.amount) || 0, p.method || "", p.receiptNo || "", p.ref || "", p.note || ""]), [], ["", "", "المجموع", sumAmt(L)]], widths: [12, 14, 28, 12, 14, 10, 18, 30]}]); };
   el.querySelectorAll("[data-fsp]").forEach(b => b.onclick = e => { e.stopPropagation(); const k = b.dataset.fsp;
     if (k === "mon") printMonthPaid(m); else if (k === "net") printMonthNet(m); else if (k === "pre") printPreList([...preRows].sort((a, c) => c.st.prepaid - a.st.prepaid));
     else if (k === "cr") printCreditList(credits); else if (k === "none") printNoPlan(rows.filter(r => r.st.status === "none").sort((a, c) => a.s.num.localeCompare(c.s.num))); });
