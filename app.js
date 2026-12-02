@@ -8759,7 +8759,7 @@ function studentFinReq(el){
   const inq = reqs.filter(r => r.type === "inquiry");
   const payBox = st && st.net > 0 ? `<div class="card"><h2>💳 رسومي</h2>
     <div class="stats"><div class="stat"><div class="n">${SAR(st.net)}</div><div class="l">الرسوم</div></div><div class="stat"><div class="n">${SAR(st.paid)}</div><div class="l">المدفوع</div></div><div class="stat"><div class="n">${SAR(st.remaining)}</div><div class="l">المتبقي</div></div>${st.overdue > 0 ? `<div class="stat"><div class="n" style="color:#b42318">${SAR(st.overdue)}</div><div class="l">مستحق الحين</div></div>` : ""}</div>
-    ${(S.site || {}).payFees && st.remaining >= 1 ? `<div style="margin-top:12px;padding:12px;border-radius:12px;background:#f6faf7;border:1.5px solid #1f6f43"><b>ادفع إلكترونياً</b> <span class="muted">— ${(S.site || {}).payMadaOnly ? "ببطاقة مدى" : "مدى، Apple Pay، STC Pay، والبطاقات"}. السند ينزل لك تلقائياً.</span>
+    ${(S.site || {}).payFees && st.remaining >= 1 ? `<div style="margin-top:12px;padding:12px;border-radius:12px;background:#f6faf7;border:1.5px solid #1f6f43"><b>ادفع إلكترونياً</b> <span class="muted">— مدى، Apple Pay، STC Pay، والبطاقات. السند ينزل لك تلقائياً.</span>
       <div class="row" style="margin-top:8px"><input type="number" id="payAmt" min="1" max="${st.remaining}" step="0.01" value="${st.overdue >= 1 ? st.overdue : st.remaining}" style="width:150px" aria-label="المبلغ"><span class="muted">ر.س</span><button class="btn pri" id="payGo">💳 ادفع إلكترونياً</button></div></div>` : ""}</div>` : "";
   el.innerHTML = `${payBox}<div class="card"><h2>الفاتورة النهائية</h2>${invBox}</div>
   <div class="card"><h2>استفسار مالي</h2><p class="muted" style="margin-top:0">اكتب استفسارك، ومسؤول المالية يتواصل معك على الواتساب.</p>
@@ -11143,7 +11143,6 @@ function finSettings0(el){ ensureFin();
   <div class="card"><h2>💳 الدفع الإلكتروني (Tap)</h2>
     <p class="muted" style="margin-top:0">إذا تفعّل، يطلع للطالب في «المالية» زر يدفع فيه رسومه بمدى أو Apple Pay أو STC Pay أو البطاقة، وتنسجل الدفعة له تلقائياً بسند، ويوصلكم إشعار.</p>
     <label class="row" style="gap:8px"><input type="checkbox" id="payOn" ${(S.site || {}).payFees ? "checked" : ""} ${canPay ? "" : "disabled"}> تفعيل الدفع الإلكتروني للطلاب</label>
-    <label class="row" style="gap:8px"><input type="checkbox" id="payMada" ${(S.site || {}).payMadaOnly ? "checked" : ""} ${canPay ? "" : "disabled"}> رسوم التدريب بمدى فقط (تختفي فيزا وماستركارد وApple Pay وSTC Pay من صفحة الدفع)</label>
     ${canPay ? "" : `<p class="muted" style="margin:6px 0 0">التفعيل والإيقاف من حساب الإدارة العامة.</p>`}
     ${(S.site || {}).pushUrl ? "" : `<div class="notice err" style="margin-top:8px">لازم يُضبط رابط خدمة الإشعارات أول (تبويب النظام).</div>`}</div>
   <div class="card"><h2>البرامج والرسوم</h2>
@@ -11173,7 +11172,6 @@ function finSettings0(el){ ensureFin();
   const save = async list => { try { await setDoc(ref("fin/settings"), {programs: list}, {merge: true}); S.finSet.programs = list; logAction("البرامج والرسوم", list.map(p => `${p.name}: ${p.fee}`).join("، ")); toast("انحفظ"); render(); } catch (e) { handleWriteErr(e); } };
   $("#prAdd").onclick = () => { const name = $("#prN").value.trim(), fee = Number($("#prF").value); if (!name || !(fee >= 0)) return toast("اكتب الاسم والرسوم"); save([...progs, {id: "pr-" + uid(), name, fee}]); };
   if ($("#finShow") && ["admin", "academic"].includes(S.adminRole)) $("#finShow").onchange = e => saveSite({finStudents: e.target.checked}, e.target.checked ? "إظهار المالية للطلاب" : "إخفاء المالية عن الطلاب");
-  if ($("#payMada") && ["admin", "academic"].includes(S.adminRole)) $("#payMada").onchange = e => saveSite({payMadaOnly: e.target.checked}, e.target.checked ? "الدفع الإلكتروني بمدى فقط" : "الدفع الإلكتروني بكل الطرق");
   if ($("#payOn") && ["admin", "academic"].includes(S.adminRole)) $("#payOn").onchange = e => saveSite({payFees: e.target.checked}, e.target.checked ? "تفعيل الدفع الإلكتروني" : "إيقاف الدفع الإلكتروني");
   if ($("#feeSync")) $("#feeSync").onclick = () => feeSyncModal();
   if ($("#progRev")) $("#progRev").onclick = () => progReviewModal();
