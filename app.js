@@ -7317,13 +7317,30 @@ function bizDemand(k){
     <p>وتقبلوا تحياتنا،</p><p style="margin-top:40px">الاسم: ____________________ &nbsp;&nbsp; التوقيع: ____________________</p>`, noHead: true, noFoot: true}], false, "");
 }
 // attachments: one compressed copy per file in biz_files (private like the rest)
+// a big PDF becomes one image per page (first 6), so it can be read and kept
+let _pdfjs; const loadPdfJs = async () => { if (!_pdfjs) { _pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs"); _pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs"; } return _pdfjs; };
+async function pdfPages(f, max = 6){
+  const P = await loadPdfJs(), doc = await P.getDocument({data: new Uint8Array(await f.arrayBuffer())}).promise, out = [];
+  for (let i = 1; i <= Math.min(max, doc.numPages); i++) { const pg = await doc.getPage(i), v0 = pg.getViewport({scale: 1}), sc = Math.min(2, 1600 / Math.max(v0.width, v0.height)), v = pg.getViewport({scale: sc});
+    const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height); const cx = c.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, c.width, c.height);
+    await pg.render({canvasContext: cx, viewport: v}).promise; let q = .8, u = c.toDataURL("image/jpeg", q); while (u.length > 880000 && q > .4) { q -= .1; u = c.toDataURL("image/jpeg", q); }
+    out.push({type: "image/jpeg", url: u, name: f.name.replace(/\.pdf$/i, "") + (doc.numPages > 1 ? ` (ص${i})` : "") + ".jpg"}); }
+  return out;
+}
+async function bizFilesData(files){
+  const out = [];
+  for (const f of [...files]) { if (out.length >= 6) break;
+    if (f.type === "application/pdf" && f.size > 700 * 1024) out.push(...(await pdfPages(f, 6 - out.length)));
+    else out.push({...(await bizFileData(f)), name: f.name}); }
+  return out.slice(0, 6);
+}
 async function bizFileData(f){
   if (f.type === "application/pdf") { if (f.size > 700 * 1024) throw new Error("pdf-big"); const b = new Uint8Array(await f.arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return {type: f.type, url: "data:application/pdf;base64," + btoa(s)}; }
   return {type: "image/jpeg", url: await compressImage(f)};
 }
 async function bizAttach(k, files){
   const cur = (k.files || []).slice();
-  for (const f of [...files].slice(0, 6)) { const d = await bizFileData(f); const r = await addDoc(collection(db, "biz_files"), {contractId: k.id, clientId: k.clientId, name: f.name.slice(0, 80), type: d.type, data: d.url, at: new Date().toISOString()}); cur.push({id: r.id, name: f.name.slice(0, 80)}); }
+  for (const d of await bizFilesData(files)) { const r = await addDoc(collection(db, "biz_files"), {contractId: k.id, clientId: k.clientId, name: d.name.slice(0, 80), type: d.type, data: d.url, at: new Date().toISOString()}); cur.push({id: r.id, name: d.name.slice(0, 80)}); }
   await setDoc(ref("biz_contracts/" + k.id), {files: cur.slice(-20)}, {merge: true});
 }
 async function bizOpenFile(id){
@@ -7346,12 +7363,12 @@ function bizScan(clientId){
     const inp = $("#bsF"); if (!inp.files.length) return toast("اختر صورة");
     e.target.disabled = true; e.target.textContent = "⏳ يقرأ الصور… (دقيقة تقريباً)";
     try {
-      const F = []; for (const f of [...inp.files].slice(0, 6)) { const d = await bizFileData(f); F.push({...d, name: f.name}); }
+      const F = await bizFilesData(inp.files);
       const j = await aiAsk({task: "bizx", files: F.map(x => ({type: x.type, data: x.url.split(",")[1]}))});
       const items = ((j.data || {}).items || []).filter(x => x && (x.client || x.contract));
       if (!items.length) { $("#bsO").innerHTML = `<div class="notice err">ما قدر يقرأ بيانات واضحة من الصور. جرّب صورة أوضح ومستقيمة.</div>`; e.target.disabled = false; e.target.textContent = "✨ استخراج البيانات"; return; }
       bizScanReview(items, F, clientId, $("#bsU").value);
-    } catch (x) { console.error(x); toast(x.message === "pdf-big" ? "ملف PDF أكبر من 700 كيلو، صوّره صور بدال" : x.message === "too-big" ? "الصورة كبيرة جداً" : "تعذّر الاستخراج"); e.target.disabled = false; e.target.textContent = "✨ استخراج البيانات"; }
+    } catch (x) { console.error(x); toast(x.message === "pdf-big" ? "تعذّر قراءة ملف PDF، صوّره صور بدال" : x.message === "too-big" ? "الصورة كبيرة جداً" : "تعذّر الاستخراج"); e.target.disabled = false; e.target.textContent = "✨ استخراج البيانات"; }
   };
 }
 function bizScanReview(items, F, clientId, unitId){
@@ -8742,7 +8759,7 @@ function studentFinReq(el){
   const inq = reqs.filter(r => r.type === "inquiry");
   const payBox = st && st.net > 0 ? `<div class="card"><h2>💳 رسومي</h2>
     <div class="stats"><div class="stat"><div class="n">${SAR(st.net)}</div><div class="l">الرسوم</div></div><div class="stat"><div class="n">${SAR(st.paid)}</div><div class="l">المدفوع</div></div><div class="stat"><div class="n">${SAR(st.remaining)}</div><div class="l">المتبقي</div></div>${st.overdue > 0 ? `<div class="stat"><div class="n" style="color:#b42318">${SAR(st.overdue)}</div><div class="l">مستحق الحين</div></div>` : ""}</div>
-    ${(S.site || {}).payFees && st.remaining >= 1 ? `<div style="margin-top:12px;padding:12px;border-radius:12px;background:#f6faf7;border:1.5px solid #1f6f43"><b>ادفع إلكترونياً</b> <span class="muted">— مدى، Apple Pay، STC Pay، والبطاقات. السند ينزل لك تلقائياً.</span>
+    ${(S.site || {}).payFees && st.remaining >= 1 ? `<div style="margin-top:12px;padding:12px;border-radius:12px;background:#f6faf7;border:1.5px solid #1f6f43"><b>ادفع إلكترونياً</b> <span class="muted">— ${(S.site || {}).payMadaOnly ? "ببطاقة مدى" : "مدى، Apple Pay، STC Pay، والبطاقات"}. السند ينزل لك تلقائياً.</span>
       <div class="row" style="margin-top:8px"><input type="number" id="payAmt" min="1" max="${st.remaining}" step="0.01" value="${st.overdue >= 1 ? st.overdue : st.remaining}" style="width:150px" aria-label="المبلغ"><span class="muted">ر.س</span><button class="btn pri" id="payGo">💳 ادفع إلكترونياً</button></div></div>` : ""}</div>` : "";
   el.innerHTML = `${payBox}<div class="card"><h2>الفاتورة النهائية</h2>${invBox}</div>
   <div class="card"><h2>استفسار مالي</h2><p class="muted" style="margin-top:0">اكتب استفسارك، ومسؤول المالية يتواصل معك على الواتساب.</p>
@@ -11126,6 +11143,7 @@ function finSettings0(el){ ensureFin();
   <div class="card"><h2>💳 الدفع الإلكتروني (Tap)</h2>
     <p class="muted" style="margin-top:0">إذا تفعّل، يطلع للطالب في «المالية» زر يدفع فيه رسومه بمدى أو Apple Pay أو STC Pay أو البطاقة، وتنسجل الدفعة له تلقائياً بسند، ويوصلكم إشعار.</p>
     <label class="row" style="gap:8px"><input type="checkbox" id="payOn" ${(S.site || {}).payFees ? "checked" : ""} ${canPay ? "" : "disabled"}> تفعيل الدفع الإلكتروني للطلاب</label>
+    <label class="row" style="gap:8px"><input type="checkbox" id="payMada" ${(S.site || {}).payMadaOnly ? "checked" : ""} ${canPay ? "" : "disabled"}> رسوم التدريب بمدى فقط (تختفي فيزا وماستركارد وApple Pay وSTC Pay من صفحة الدفع)</label>
     ${canPay ? "" : `<p class="muted" style="margin:6px 0 0">التفعيل والإيقاف من حساب الإدارة العامة.</p>`}
     ${(S.site || {}).pushUrl ? "" : `<div class="notice err" style="margin-top:8px">لازم يُضبط رابط خدمة الإشعارات أول (تبويب النظام).</div>`}</div>
   <div class="card"><h2>البرامج والرسوم</h2>
@@ -11155,6 +11173,7 @@ function finSettings0(el){ ensureFin();
   const save = async list => { try { await setDoc(ref("fin/settings"), {programs: list}, {merge: true}); S.finSet.programs = list; logAction("البرامج والرسوم", list.map(p => `${p.name}: ${p.fee}`).join("، ")); toast("انحفظ"); render(); } catch (e) { handleWriteErr(e); } };
   $("#prAdd").onclick = () => { const name = $("#prN").value.trim(), fee = Number($("#prF").value); if (!name || !(fee >= 0)) return toast("اكتب الاسم والرسوم"); save([...progs, {id: "pr-" + uid(), name, fee}]); };
   if ($("#finShow") && ["admin", "academic"].includes(S.adminRole)) $("#finShow").onchange = e => saveSite({finStudents: e.target.checked}, e.target.checked ? "إظهار المالية للطلاب" : "إخفاء المالية عن الطلاب");
+  if ($("#payMada") && ["admin", "academic"].includes(S.adminRole)) $("#payMada").onchange = e => saveSite({payMadaOnly: e.target.checked}, e.target.checked ? "الدفع الإلكتروني بمدى فقط" : "الدفع الإلكتروني بكل الطرق");
   if ($("#payOn") && ["admin", "academic"].includes(S.adminRole)) $("#payOn").onchange = e => saveSite({payFees: e.target.checked}, e.target.checked ? "تفعيل الدفع الإلكتروني" : "إيقاف الدفع الإلكتروني");
   if ($("#feeSync")) $("#feeSync").onclick = () => feeSyncModal();
   if ($("#progRev")) $("#progRev").onclick = () => progReviewModal();
