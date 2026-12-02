@@ -4763,6 +4763,8 @@ function adminDash(el){
     if (d.sess) return !!d.sess[x.from]; return hmOf(d.updatedAt) >= addMin(x.from, -30); };
   const due = hol ? [] : gs.flatMap(g => (g.sessions || []).filter(x => x.day === dname).map(x => ({g, x}))).filter(({g, x}) => !sesDone(g, x));
   const missing = due.sort((a, b) => a.x.from.localeCompare(b.x.from));
+  const doneSes = hol ? [] : gs.flatMap(g => (g.sessions || []).filter(x => x.day === dname).map(x => ({g, x}))).filter(({g, x}) => sesDone(g, x)).sort((a, b) => a.x.from.localeCompare(b.x.from));
+  const badSes = gs.flatMap(g => (g.sessions || []).filter(x => x.from && x.to && (x.from >= x.to || (x.shift === "مسائي" && x.from < "12:00") || (x.shift === "صباحي" && x.from >= "13:00"))).map(x => ({g, x})));
   el.innerHTML = `
   <div class="card"><h2>لوحة اليوم · ${esc(fmtDate(today()))}</h2>
     <div class="stats">
@@ -4773,10 +4775,12 @@ function adminDash(el){
       <div class="stat"><div class="n">${todayRate === null ? "—" : todayRate + "%"}</div><div class="l">نسبة حضور اليوم</div></div>
     </div>
     ${hol ? `<div class="notice" style="margin-top:10px">اليوم إجازة: ${esc(hol.label || "رسمية")}</div>` : ""}</div>
+  ${badSes.length ? `<div class="notice err">⚠ أوقات غلط في جدول ${badSes.length} محاضرة (غالباً ص بدل م): ${badSes.map(({g, x}) => `${esc(g.course)} · ${esc(tName(g.trainerId))} · ${esc(x.shift || "")} ${esc(x.day)} ${fmtTime(x.from)} – ${fmtTime(x.to)}`).join(" | ")}. صحّحها من «الشعب ← تعديل شعبة ← الجدول».</div>` : ""}
   ${missing.length ? `<div class="card"><h2>متابعة المدربين · ما حضّروا اليوم (${missing.length})</h2>
     <div class="list">${missing.map(({g, x}) => `<div class="item"><div class="grow"><div class="t">${esc(tName(g.trainerId))}</div><div class="muted">${esc(g.course)} · ${x.shift ? esc(x.shift) + " · " : ""}${fmtTime(x.from)} – ${fmtTime(x.to)}</div></div>
       <span class="pill ${now > x.to ? "a" : now >= x.from ? "l" : ""}">${now > x.to ? "انتهت المحاضرة" : now >= x.from ? "المحاضرة الآن" : "لم تبدأ"}</span>
       ${g.trainerId && S.trainers[g.trainerId] ? `<button class="btn sm gold" data-twa="${esc(g.trainerId)}">واتساب</button>` : ""}</div>`).join("")}</div></div>` : ""}
+  ${doneSes.length ? `<details class="card"><summary><b>✓ حضّروا اليوم (${doneSes.length})</b></summary><div class="list" style="margin-top:8px">${doneSes.map(({g, x}) => `<div class="item"><div class="grow"><div class="t">${esc(tName(g.trainerId))}</div><div class="muted">${esc(g.course)} · ${x.shift ? esc(x.shift) + " · " : ""}${fmtTime(x.from)} – ${fmtTime(x.to)}</div></div><span class="pill p">تم التحضير</span></div>`).join("")}</div></details>` : ""}
   ${nStu ? "" : `<div class="notice">ما فيه حسابات طلاب بعد. روح لتبويب "الطلاب" واستورد ملف asas-students.json.</div>`}
   <div class="tbl"><table><thead><tr><th class="nm">المقرر</th><th class="nm">المدرب/ة</th><th>العدد</th><th>حاضر</th><th>غائب</th><th>مستأذن</th><th>الحالة</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">ما فيه مقررات بعد</td></tr>`}</tbody></table></div>
   ${absentToday.length ? `<div class="card"><h2>غياب اليوم (${absentToday.length})</h2>
@@ -4875,6 +4879,9 @@ function openGroup(id){
     if (!$("#mc").value.trim()) return toast("اكتب اسم المقرر أولاً");
     const s = {shift: $("#ssh").value, day: $("#sday").value, from: $("#sfrom").value, to: $("#sto").value, room: $("#sroom").value.trim(), g: $("#sg").value};
     if (!s.from || !s.to) return toast("حدد وقت البداية والنهاية");
+    // a common slip: an evening lecture typed as 03:00 (AM) instead of 15:00
+    if (s.shift === "مسائي" && s.from < "12:00") { const f = addMin(s.from, 720); if (f < s.to || s.to < "12:00") { s.from = f; if (s.to < "12:00") s.to = addMin(s.to, 720); toast(`عدّلت الوقت للمساء: ${fmtTime(s.from)} – ${fmtTime(s.to)}`); } }
+    if (s.from >= s.to) return toast("وقت النهاية لازم يكون بعد البداية (انتبه لـ ص و م)");
     const d = header(base()); d.sessions = [...(d.sessions || []), s]; write(d);
   };
   $("#maddB").onclick = async () => {
@@ -4912,7 +4919,12 @@ function renderModalStudents(){ ensureFin(); ensureSec();
   const g = S.groups[S._modalGroup]; const st = (g && g.students) || []; const ss = (g && g.sessions) || [];
   const box = $("#mstu"); if (!box) return;
   $("#mcount").textContent = st.length;
-  box.innerHTML = st.length ? st.map(s => `<span class="chip"><span class="pill ${s.gender}">${GENDER[s.gender]}</span>${esc(s.name)} <span class="muted">${esc(s.sid || "بدون رقم")}</span><button aria-label="حذف ${esc(s.name)}" data-rm="${esc(s.id)}">×</button></span>`).join("") : `<span class="muted">ما فيه طلاب بعد</span>`;
+  const shs = [...new Set(ss.map(x => x.shift).filter(Boolean))], two = shs.length > 1, SHL = {"": "الفترتين", "صباحي": "صباحي", "مسائي": "مسائي"};
+  const head = two && st.length ? `<div style="flex-basis:100%;margin-bottom:6px" class="row"><span class="muted" style="font-size:13px">الشعبة لها صباحي ومسائي: اضغط على فترة الطالب تتغير، أو حدد للكل:</span>${["صباحي", "مسائي", ""].map(v => `<button class="btn sm" data-shall="${v}">الكل ${SHL[v]}</button>`).join("")}</div>` : "";
+  box.innerHTML = st.length ? head + st.map(s => `<span class="chip"><span class="pill ${s.gender}">${GENDER[s.gender]}</span>${esc(s.name)} <span class="muted">${esc(s.sid || "بدون رقم")}</span>${two && s.sid ? `<button class="pill ${stuShift(s.sid) === "مسائي" ? "e" : stuShift(s.sid) === "صباحي" ? "p" : ""}" style="border:0;cursor:pointer" data-shst="${esc(s.sid)}" title="فترة الطالب">${SHL[stuShift(s.sid)]}</button>` : ""}<button aria-label="حذف ${esc(s.name)}" data-rm="${esc(s.id)}">×</button></span>`).join("") : `<span class="muted">ما فيه طلاب بعد</span>`;
+  const setSh = async (nums, v) => { try { const b = writeBatch(db); nums.forEach(n => b.set(ref("students/" + n), {shift: v}, {merge: true})); await b.commit(); nums.forEach(n => { if (S.students[n]) S.students[n].shift = v; }); logAction("تعديل فترة طلاب", `${g.course} · ${nums.length} · ${v || "الفترتين"}`); renderModalStudents(); } catch (e) { handleWriteErr(e); } };
+  box.querySelectorAll("[data-shst]").forEach(b => b.onclick = () => { const cur = stuShift(b.dataset.shst), nx = cur === "" ? "صباحي" : cur === "صباحي" ? "مسائي" : ""; setSh([b.dataset.shst], nx); });
+  box.querySelectorAll("[data-shall]").forEach(b => b.onclick = () => setSh(st.map(x => x.sid).filter(Boolean), b.dataset.shall));
   box.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => {
     const d = clone(S.groups[S._modalGroup]); d.students = d.students.filter(s => s.id !== b.dataset.rm); writeGroup(S._modalGroup, d); renderModalStudents();
   });
