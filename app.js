@@ -979,7 +979,7 @@ function afterData(){
   if (S._finModal && $("#modal").classList.contains("on") && S._finDraw && !busyEditing()) S._finDraw();
   if (S._loginLog && S.role === "student" && S.myStudent && S.authUser) { S._loginLog = false;
     addDoc(collection(db, "logs"), {at: serverTimestamp(), uid: S.authUser.uid, role: "student", who: `متدرب: ${String((S.myStudent || {}).name || "").slice(0, 80)} · ${S.myNum}`, action: "دخول متدرب", details: devDesc()}).catch(() => {}); }
-  else if (S._loginLog && S.role !== "student" && S.loaded.trainers) { S._loginLog = false; logAction("تسجيل دخول", devDesc()); }
+  else if (S._loginLog && S.role !== "student" && S.loaded.trainers) { S._loginLog = false; loginWhere().then(w => logAction("تسجيل دخول", devDesc() + w)); }
   if (S.role === "admin" && !MAILONLY()) syncTrainerNumbers();
   if (SEES_FIN()) syncFinClear();
   if (S.role === "admin" && !RO() && !FIN() && !MAILONLY()) { syncPublicStats(); syncIdCards(); }
@@ -999,6 +999,16 @@ function busyEditing(){
 /* ---------- audit log ---------- */
 const _logT = {};
 /* the device a sign-in came from, for the audit log: phone or computer, system and browser */
+// approximate place of this login from the network (city/ISP via Cloudflare); empty if the service isn't reachable
+async function loginWhere(){
+  const u = (S.site || {}).pushUrl; if (!u) return "";
+  try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000);
+    const r = await (await fetch(u.replace(/\/+$/, "") + "/where", {method: "POST", signal: ctl.signal})).json();
+    const CC = {SA: "السعودية", AE: "الإمارات", KW: "الكويت", BH: "البحرين", QA: "قطر", OM: "عُمان", EG: "مصر", JO: "الأردن", US: "أمريكا", GB: "بريطانيا", DE: "ألمانيا", NL: "هولندا"};
+    const pl = [r.city, CC[r.country] || r.country].filter(Boolean).join("، ");
+    return (pl ? " · 📍 " + pl : "") + (r.isp ? " · " + r.isp : "") + (r.ip ? " · IP " + r.ip : "");
+  } catch (e) { return ""; }
+}
 function devDesc(){
   const u = navigator.userAgent || "";
   const os = /iPhone|iPad/.test(u) ? "iPhone/iPad" : /Android/.test(u) ? "Android" : /Windows/.test(u) ? "Windows" : /Mac OS/.test(u) ? "Mac" : /Linux/.test(u) ? "Linux" : "جهاز آخر";
