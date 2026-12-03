@@ -1,4 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence, browserSessionPersistence, reauthenticateWithCredential, EmailAuthProvider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence, doc, collection, query, where, onSnapshot as _onSnap, setDoc, deleteDoc, writeBatch, getDoc as _getDoc, getDocs as _getDocs, getDocsFromCache, increment, documentId, addDoc, orderBy, limit, serverTimestamp, runTransaction, getCountFromServer, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
@@ -48,6 +49,7 @@ const todayDay = () => ({Sun: "الأحد", Mon: "الاثنين", Tue: "الث�
 function toast(msg, long){ const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("on"), long ? 9000 : 3000); }
 
 /* ---------- firebase ---------- */
+const APPCHECK_SITE_KEY = "6LddPz4uAAAAAF-6IaQk2Vqj_fuJpBs-XoMN5Von";   // reCAPTCHA v3 site key for osustl.com (empty = App Check off)
 const configured = firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).includes("PASTE");
 let app, auth, db;
 /* the test copy (test.osustl.com) runs on its own Firebase project: a ribbon on every page says so */
@@ -56,6 +58,9 @@ if (IS_TEST) { const rib = () => document.body.insertAdjacentHTML("afterbegin", 
 if (IS_TEST) try { document.title = "🧪 تجريبي · " + document.title; } catch {}
 if (configured) {
   app = initializeApp(firebaseConfig);
+  // App Check: the database only answers requests that come from this site (reCAPTCHA Enterprise key, invisible).
+  // The site key is public by design; the secret key lives only in the Firebase console.
+  if (APPCHECK_SITE_KEY && !IS_TEST) { try { initializeAppCheck(app, {provider: new ReCaptchaEnterpriseProvider(APPCHECK_SITE_KEY), isTokenAutoRefreshEnabled: true}); } catch (e) { console.error("AppCheck", e); } }
   auth = getAuth(app);
   // local cache: a page reload (or a second tab) resumes from the browser copy and
   // Firestore bills only the documents that changed, instead of re-reading everything
@@ -773,7 +778,7 @@ if (!configured) {
   S.idv = (new URLSearchParams(location.search).get("id") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 24) || null;
   S.verify = (new URLSearchParams(location.search).get("verify") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) || null;
   onAuthStateChanged(auth, user => {
-    stopAll();
+    stopAll(); S._devOK = false; S.devWait = null;
     S.authUser = user; S.role = null; S.adminRole = null; S.me = null; S.myNum = null; S.authReady = true;
     if (S.cfUnsub) { try { S.cfUnsub(); } catch {} } S.cfUnsub = null; S.cfMine = []; S.cfMenu = undefined; S.cfOffers = undefined; S.cfBasket = []; S.cfNote = "";
     if (!user) { if (["trainer","admin","student"].includes(S.view)) S.view = "home"; render(); return; }
@@ -798,6 +803,7 @@ if (!configured) {
   });
 }
 function authGo(user, local){
+  if (S.role === "admin" && user.email !== ROLE_EMAIL.admin && !S._devOK) return devGate(user, local);
     if (S.role !== "admin") {
       const myId = S.role === "student" ? S.myNum : local.split(".")[0];
       getDoc(ref("public/disabled")).then(snap => { if (snap.exists() && (snap.data().list || {})[myId]) { S.disabledMsg = true; signOut(auth); } }).catch(() => {});
@@ -945,7 +951,7 @@ function startData(){
   if (S.role === "admin") {
     S.subs.push(onSnapshot(ref("public/disabled"), snap => { S.disabled = (snap.exists() && snap.data().list) || {}; afterData(); }, () => {}));
     // emergency lock: a session that signed in before its role's lock time leaves at once
-    watchStaffLock(); watchMsgs(); watchTasks(); watchTrMsgs(); watchStaffReqs();
+    watchStaffLock(); watchMsgs(); watchTasks(); watchTrMsgs(); watchStaffReqs(); watchDevPend();
     if (!RO()) { S.mail = null; mailSubs(); }
     watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr();
     if (!FIN()) S.subs.push(onSnapshot(collection(db, "acReqs"), snap => { S.aReqs = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
@@ -2466,6 +2472,7 @@ function render(){
   if (S.idv) { $("#topSub").textContent = "التحقق من بطاقة المتدرب"; return renderIdVerify(app); }
   if (S.verify) { $("#topSub").textContent = "التحقق من الشهادات"; return renderVerify(app); }
   if (S.policy) return renderPolicy(app);
+  if (S.devWait && S.authUser) return renderDevWait(app);
   if (!S.authReady || !S.sys) { app.innerHTML = `<div class="card"><p class="muted" style="margin:0">جاري التحميل…</p></div>`; return; }
   if (S.sys.maintenance && S.role !== "admin" && S.view !== "adminLogin") {
     app.innerHTML = `<div class="card" style="text-align:center;padding:36px 16px"><h2>الموقع تحت الصيانة</h2>
@@ -4735,7 +4742,7 @@ function renderAdmin(app){
     if (S.aTab.startsWith("dr_")) { S.drSec = S.aTab.slice(3); drDeptTab($("#ab"), S.adminRole); return; }
     ({corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
   }
-  const tabs = [["dash","لوحة اليوم"],...(S.adminRole === "admin" ? [["cmd","🧭 مركز القيادة"]] : []),["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","المهام" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل"]] : [])];
+  const tabs = [["dash","لوحة اليوم"],...(S.adminRole === "admin" ? [["cmd","🧭 مركز القيادة"]] : []),["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","المهام" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل" + ((S.devPend || []).length ? ` (📱${S.devPend.length})` : "")]] : [])];
   if (!tabs.some(([k]) => k === S.aTab)) S.aTab = "dash";
   const waiting = Object.values(S.grades).filter(x => x.status === "submitted").length;
   app.innerHTML = `${backupNag()}${quotaNag()}${absNag()}${S.sys && S.sys.maintenance ? `<div class="notice err">وضع الصيانة شغّال: الموقع مقفل على الكل ما عدا الإدارة. تطفيه من تبويب "النظام".</div>` : ""}${tabMenu(tabs.map(([k, v]) => [k, `${v}${k === "grades" && waiting ? ` (${waiting})` : ""}${k === "follow" && S.allAtt && ["academic", "admin"].includes(S.adminRole) ? (n => n ? ` (${n})` : "")(absAlerts().alerts.filter(alertWaiting).length) : ""}${k === "excuses" && (S.excuses || []).filter(x => x.status === "pending").length ? ` (${S.excuses.filter(x => x.status === "pending").length})` : ""}`]), S.aTab, "at")}<div id="ab"></div>`;
@@ -7964,6 +7971,77 @@ function openCourse(id){ ensureSec();
   draw();
 }
 
+/* ---------- new devices of department accounts need the general administration's approval ---------- */
+const devId = () => { try { let d = localStorage.getItem("osDev"); if (!/^[a-f0-9]{32}$/.test(d || "")) { d = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""); localStorage.setItem("osDev", d); } return d; } catch { return ""; } };
+async function devGate(user, local){
+  const go = () => { if (auth.currentUser !== user) return; S._devOK = true; S.devWait = null; authGo(user, local); };
+  try {
+    const g = await getDoc(ref("public/devGate")); const G = g.exists() ? g.data() : {};
+    if (!G.on) return go();
+    const did = devId(); if (!did) { S.devWait = {st: "nostore"}; return render(); }
+    const id = user.uid + "_" + did, r = ref("devices/" + id);
+    let d = await getDoc(r).catch(() => null);
+    if (!d || !d.exists()) {
+      const grace = G.graceUntil && G.graceUntil.toMillis && G.graceUntil.toMillis() > Date.now();
+      const where = await loginWhere();
+      await setDoc(r, {uid: user.uid, did, email: user.email, role: S.adminRole, who: whoAmI() || user.email, dev: (devDesc() + where).slice(0, 300), at: serverTimestamp(), status: grace ? "ok" : "pending"});
+      d = await getDoc(r);
+    }
+    // keep listening: approve → in, reject or removal → out
+    let started = false;
+    const un = onSnapshot(r, x => {
+      if (auth.currentUser !== user) return;
+      const st = x.exists() ? x.data().status : "gone";
+      if (st === "ok") { if (!started) { started = true; go(); } return; }
+      if (started || st === "no" || st === "gone") { try { sessionStorage.setItem("lockOut", "1"); } catch {} toast(st === "no" ? "رفضت الإدارة هذا الجهاز" : "انشال اعتماد هذا الجهاز"); signOut(auth); return; }
+      S.devWait = {st}; render();
+    }, () => { if (auth.currentUser === user) { try { sessionStorage.setItem("lockOut", "1"); } catch {} signOut(auth); } });   // removed by the administration: no longer readable
+    S.subs.push(un);
+  } catch (e) { console.error(e); S.devWait = {st: "err"}; render(); }
+}
+function renderDevWait(app){
+  const st = S.devWait.st;
+  $("#topSub").textContent = "اعتماد الجهاز";
+  app.innerHTML = `<div class="card" style="max-width:520px;margin:30px auto;text-align:center"><div style="font-size:44px">📱</div>
+    <h2>${st === "pending" ? "هذا جهاز جديد، بانتظار موافقة الإدارة" : st === "nostore" ? "المتصفح هذا ما يسمح بحفظ الجهاز" : "تعذّر التحقق من الجهاز"}</h2>
+    <p class="muted">${st === "pending" ? "انرسل طلب للإدارة العامة. أول ما تعتمد الجهاز تفتح لك البوابة هنا على طول، ما يحتاج تعيد الدخول." : st === "nostore" ? "اطلع من التصفح الخفي أو استخدم متصفح ثاني." : "تأكد من الإنترنت وحدّث الصفحة."}</p>
+    <p class="muted" style="font-size:12px">${esc(devDesc())}</p>
+    <button class="btn" id="dwOut">خروج</button></div>`;
+  $("#dwOut").onclick = () => signOut(auth);
+}
+function watchDevPend(){
+  if (S.adminRole !== "admin" || !S.authUser || S.authUser.email !== ROLE_EMAIL.admin) return;
+  let first = true;
+  S.subs.push(onSnapshot(query(collection(db, "devices"), where("status", "==", "pending")), snap => {
+    const n = snap.docs.map(d => ({id: d.id, ...d.data()}));
+    if (!first && n.length > (S.devPend || []).length) toast("📱 جهاز جديد يطلب الدخول، شوفه في «السجل»");
+    first = false; S.devPend = n; afterData();
+  }, () => {}));
+}
+async function devCard(el){
+  const box = document.createElement("div"); box.className = "card"; el.prepend(box);
+  const g = await getDoc(ref("public/devGate")).catch(() => null), G = g && g.exists() ? g.data() : {};
+  const all = await getDocs(collection(db, "devices")).then(x => x.docs.map(d => ({id: d.id, ...d.data()}))).catch(() => []);
+  const P = all.filter(d => d.status === "pending"), OK = all.filter(d => d.status === "ok"), NO = all.filter(d => d.status === "no");
+  const at = t => { try { return t.toDate().toLocaleString("ar-SA-u-ca-gregory-nu-latn", {timeZone: TZ, dateStyle: "medium", timeStyle: "short"}); } catch { return ""; } };
+  const row = (d, btns) => `<div class="item"><div><div class="t">${esc(ROLES[d.role] || d.role || "")} · ${esc(d.who || "")}</div><div class="muted" style="font-size:12px">${esc(d.dev || "")} · ${esc(at(d.at))}</div></div><div class="row" style="gap:6px">${btns}</div></div>`;
+  const grace = G.graceUntil && G.graceUntil.toMillis && G.graceUntil.toMillis() > Date.now();
+  box.innerHTML = `<h2>📱 أجهزة الإدارات</h2>
+    <p class="muted" style="margin-top:0">${G.on ? `مفعّل: أي جهاز جديد لحساب إدارة ما يفتح إلا بموافقتك. حسابك أنت مستثنى.${grace ? ` <b>فترة الاعتماد التلقائي شغالة لين ${esc(at(G.graceUntil))}</b>، خل الموظفين يدخلون من أجهزتهم الحين.` : ""}` : "مو مفعّل: أي جهاز يدخل بالرمز بس."}</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${G.on ? `<button class="btn sm" id="dvOff">إيقاف</button>${grace ? `<button class="btn sm" id="dvEnd">أنهِ الاعتماد التلقائي الحين</button>` : ""}` : `<button class="btn pri" id="dvOn">تفعيل (الأجهزة الحالية تتعتمد تلقائياً خلال 24 ساعة)</button><button class="btn sm" id="dvOnNow">تفعيل بدون اعتماد تلقائي</button>`}</div>
+    ${P.length ? `<h3 style="margin-top:14px">⏳ بانتظار موافقتك (${P.length})</h3>${P.map(d => row(d, `<button class="btn pri sm" data-dok="${esc(d.id)}">✅ اعتماد</button><button class="btn sm" data-dno="${esc(d.id)}">❌ رفض</button>`)).join("")}` : ""}
+    <h3 style="margin-top:14px">✓ الأجهزة المعتمدة (${OK.length})</h3>${OK.map(d => row(d, `<button class="btn sm" data-ddel="${esc(d.id)}">إزالة</button>`)).join("") || `<p class="muted">ما فيه</p>`}
+    ${NO.length ? `<details style="margin-top:10px"><summary>المرفوضة (${NO.length})</summary>${NO.map(d => row(d, `<button class="btn sm" data-ddel="${esc(d.id)}">حذف</button>`)).join("")}</details>` : ""}
+    <p class="muted" style="font-size:12px;margin-top:10px">لو رفضت جهاز وأنت تشك إن أحد عنده الرمز، غيّر رمز الإدارة بعد من «النظام». الرفض والإزالة يطلّعون الجهاز فوراً.</p>`;
+  const set = async (on, graceH) => { try { await setDoc(ref("public/devGate"), {on, graceUntil: graceH ? Timestamp.fromMillis(Date.now() + graceH * 3600000) : null, by: S.authUser.uid, at: serverTimestamp()}); logAction(on ? "تفعيل اعتماد الأجهزة" : "إيقاف اعتماد الأجهزة", graceH ? `اعتماد تلقائي ${graceH} ساعة` : ""); render(); } catch (e) { handleWriteErr(e); } };
+  const on = (id, f) => { const b = box.querySelector(id); if (b) b.onclick = f; };
+  on("#dvOn", () => set(true, 24)); on("#dvOnNow", () => set(true, 0)); on("#dvOff", () => set(false, 0)); on("#dvEnd", () => set(true, 0));
+  const upd = async (id, st) => { const d = all.find(x => x.id === id) || {}; try { if (st) await setDoc(ref("devices/" + id), {status: st, decidedAt: serverTimestamp()}, {merge: true}); else await deleteDoc(ref("devices/" + id)); logAction(st === "ok" ? "اعتماد جهاز" : st === "no" ? "رفض جهاز" : "إزالة جهاز", `${ROLES[d.role] || ""} · ${d.dev || ""}`); render(); } catch (e) { handleWriteErr(e); } };
+  box.querySelectorAll("[data-dok]").forEach(b => b.onclick = () => upd(b.dataset.dok, "ok"));
+  box.querySelectorAll("[data-dno]").forEach(b => b.onclick = () => upd(b.dataset.dno, "no"));
+  box.querySelectorAll("[data-ddel]").forEach(b => b.onclick = () => { if (confirm("تشيل اعتماد هذا الجهاز؟ بيطلع على طول ويحتاج موافقة من جديد.")) upd(b.dataset.ddel, null); });
+}
+
 /* ---------- audit log tab ---------- */
 function adminLogs(el){
   if (S.logLimit === undefined || ![10, 50, 100, 0].includes(S.logLimit)) S.logLimit = 10;   // 0 = the whole log
@@ -7985,6 +8063,7 @@ function adminLogs(el){
     $("#lbody").innerHTML = rows.map(l => `<tr><td>${esc(fmtAt(l.at))}</td><td class="nm">${esc(l.who)}</td><td class="nm">${esc(l.action)}</td><td class="nm" style="white-space:normal">${esc(l.details)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">ما فيه عمليات بعد</td></tr>`;
   };
   draw(""); $("#lq").oninput = e => draw(e.target.value); $("#lr").onchange = () => draw($("#lq").value);
+  if (S.adminRole === "admin" && S.authUser.email === ROLE_EMAIL.admin) devCard(el);
   $("#lN").onchange = e => { S.logLimit = Number(e.target.value); if (S.unsubLogs) { S.unsubLogs(); S.unsubLogs = null; } if (!S.logLimit) toast("جاري تحميل السجل كامل…"); render(); };
   $("#lAll").onclick = async e => {
     e.target.disabled = true; toast("جاري تجهيز السجل…");
