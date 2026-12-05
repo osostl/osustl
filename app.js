@@ -3043,7 +3043,7 @@ function examEditorRender(){
     const ex = {gid: g.id, tid: g.trainerId || "", course: g.course || "", title: d.title, mins: d.mins, start: Timestamp.fromMillis(d.start), end: Timestamp.fromMillis(d.end), shuffle: true, nq: qs.length, total: exTotal(d), status: st,
       memberNums: mem, audience: d.audience, pick, extra: kept.extra || {}, retakes: kept.retakes || {}, resultsOut: !!d.resultsOut, updatedAt: new Date().toISOString(), by: S.me || S.adminRole || ""};
     try {
-      const b = writeBatch(db); b.set(ref("exams/" + id), ex); b.set(ref("examQs/" + id), {gid: g.id, tid: g.trainerId || "", qs}); b.set(ref("examKeys/" + id), {gid: g.id, tid: g.trainerId || "", ans}); await b.commit();
+      const b = writeBatch(db); b.set(ref("exams/" + id), ex); b.set(ref("examQs/" + id), {gid: g.id, tid: g.trainerId || "", qs}); b.set(ref("examKeys/" + id), {gid: g.id, tid: g.trainerId || "", ans}); await b.commit(); S._allEx = null;
       logAction(st === "draft" ? "حفظ اختبار" : "نشر اختبار", `${g.course} · ${d.title}`);
       if (st !== "draft" && d.status === "draft") notify("exam", id);
       toast(st === "draft" ? "انحفظ كمسودة" : d.audience === "some" ? `انحفظ، ويشوفه ${mem.length} طالب محدّد` : "انحفظ، والطلاب يشوفونه في بوابتهم"); S._exEd = null; S._exExtra = null; closeModal();
@@ -4809,12 +4809,47 @@ function adminDash(el){
   el.querySelectorAll("[data-wabs]").forEach(b => b.onclick = () => openWhatsApp(b.dataset.wabs, {type: "absence", course: b.dataset.course}));
 }
 
+/* every exam of every course in one list; the WhatsApp reminder opens 24 hours before the exam starts */
+const EX_REM_H = 24;
+function allExamsCard(){
+  if (!S._allEx) { S._allEx = "loading"; getDocs(collection(db, "exams")).then(sn => { S._allEx = sn.docs.map(d => ({id: d.id, ...d.data()})).filter(e => e.gid && e.id !== CAMP_EID).sort((a, b) => tsMs(a.start) - tsMs(b.start)); if (S.aTab === "exams" && !busyEditing()) render(); }).catch(e => { console.error(e); S._allEx = null; }); }
+  if (S._allEx === "loading") return `<div class="card empty">جاري تحميل الاختبارات…</div>`;
+  const now = Date.now(), L = S._allEx || [], up = L.filter(e => tsMs(e.end) >= now), past = L.filter(e => tsMs(e.end) < now).reverse();
+  const row = e => { const g = S.groups[e.gid] || {}, st = exState(e, now), t0 = tsMs(e.start), on = st !== "draft" && now >= t0 - EX_REM_H * 3600e3 && now < t0;
+    return `<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="t">${esc(e.title || "اختبار")} <span class="pill ${EXST[st][1]}">${EXST[st][0]}</span></div>
+      <div class="muted">${esc(g.course || "مقرر محذوف")} · ${esc(tName(g.trainerId))} · ${esc(fmtDT(t0))} · ${e.mins || "—"} دقيقة · ${(e.memberNums || []).length} طالب</div></div>
+      <div class="row" style="gap:6px">${st === "draft" || now >= t0 ? "" : `<button class="btn sm ${on ? "gold" : ""}" data-exrem="${esc(e.id)}" ${on ? "" : `disabled title="يفتح قبل الاختبار بيوم"`}>📲 تذكير واتساب${on ? "" : ` <span class="muted" style="font-size:11px">(يفتح ${esc(fmtDT(t0 - EX_REM_H * 3600e3))})</span>`}</button>`}<button class="btn sm" data-exgo="${esc(e.gid)}">فتح</button></div></div>`; };
+  return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">📋 كل الاختبارات</h2><button class="btn sm" id="exAllR" title="تحديث">🔄</button></div>
+    <p class="muted" style="margin:6px 0 0">كل اختبار انوضع في أي مقرر. زر «تذكير واتساب» يفتح قبل موعد الاختبار بيوم ويرسل لكل طالب رسالة رسمية.</p>
+    <h3 style="margin:12px 0 4px">القادمة والمفتوحة (${up.length})</h3><div class="list">${up.map(row).join("") || `<p class="muted">ما فيه اختبارات قادمة.</p>`}</div>
+    ${past.length ? `<details style="margin-top:10px"><summary>المنتهية (${past.length})</summary><div class="list">${past.map(row).join("")}</div></details>` : ""}</div>`;
+}
+function examRemMsg(e, num){
+  const st = S.students[num] || {}, f = st.gender === "f", g = S.groups[e.gid] || {}, t0 = tsMs(e.start), k = f ? "كِ" : "ك";
+  return `السلام عليكم ورحمة الله وبركاته\n${f ? "المكرمة المتدربة" : "المكرم المتدرب"}/ ${String(st.name || "").split(" ").slice(0, 2).join(" ")}${f ? "، المحترمة" : "، المحترم"}\nنذكّر${k} بموعد اختبار «${e.title || ""}» في مقرر «${g.course || ""}» بتاريخ ${fmtDT(t0)}، ومدته ${e.mins || ""} دقيقة، ويُؤدّى عبر بوابة المعهد. نأمل الدخول قبل الموعد بوقت كافٍ والتأكد من الاتصال بالإنترنت.\n\nمع التحية،\n${INST_AR}`;
+}
+function examRemModal(eid){
+  if (needSec(() => examRemModal(eid))) return;
+  const e = (S._allEx || []).find(x => x.id === eid); if (!e) return;
+  S._exSent = S._exSent || {}; const sent = S._exSent[eid] = S._exSent[eid] || new Set();
+  const nums = (e.memberNums || []).filter(n => S.students[n]).sort((a, b) => String(S.students[a].name).localeCompare(String(S.students[b].name), "ar"));
+  const draw = () => { $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">📲 تذكير: ${esc(e.title || "")}</h2><button class="btn sm" id="erx">إغلاق</button></div>
+    <p class="muted">اضغط «واتساب» عند كل طالب، يفتح لك المحادثة والرسالة جاهزة، وبعدها اضغط إرسال في واتساب. أرسلت ${sent.size} من ${nums.length}.</p>
+    <div class="list">${nums.map(n => { const ph = normPhone((S.stPhones || {})[n] || ""); return `<div class="item"><span class="grow">${sent.has(n) ? "✅ " : ""}${esc(S.students[n].name)} <span class="muted">${esc(n)}</span></span>${ph ? `<a class="btn sm ${sent.has(n) ? "" : "gold"}" target="_blank" rel="noopener" data-ern="${esc(n)}" href="https://wa.me/${ph}?text=${encodeURIComponent(examRemMsg(e, n))}">واتساب</a>` : `<span class="pill">بدون جوال</span>`}</div>`; }).join("") || `<p class="muted">ما فيه طلاب في هذا الاختبار.</p>`}</div>`;
+    $("#erx").onclick = () => closeModal();
+    document.querySelectorAll("[data-ern]").forEach(a => a.onclick = () => { sent.add(a.dataset.ern); setTimeout(draw, 300); }); };
+  draw(); $("#modal").classList.add("on");
+  logAction("تذكير اختبار واتساب", `${(S.groups[e.gid] || {}).course || ""} · ${e.title || ""}`);
+}
 function adminExams(el){
   const gs = sortedGroups();
   if (S.aExG && !S.groups[S.aExG]) S.aExG = null;
   const g = S.aExG ? S.groups[S.aExG] : null;
-  el.innerHTML = `<div class="card"><label class="f" for="aexg">المقرر<select id="aexg"><option value="">اختر الشعبة…</option>${gs.map(x => `<option value="${esc(x.id)}" ${x.id === S.aExG ? "selected" : ""}>${esc(x.course)} · ${esc(tName(x.trainerId))}</option>`).join("")}</select></label></div>${g ? examsTab(g) : `<div class="card empty">اختر الشعبة عشان تشوف اختباراتها، أو تنشئ لها اختبار.</div>`}`;
+  el.innerHTML = (g ? "" : allExamsCard()) + `<div class="card"><label class="f" for="aexg">المقرر<select id="aexg"><option value="">اختر الشعبة…</option>${gs.map(x => `<option value="${esc(x.id)}" ${x.id === S.aExG ? "selected" : ""}>${esc(x.course)} · ${esc(tName(x.trainerId))}</option>`).join("")}</select></label></div>${g ? examsTab(g) : `<div class="card empty">اختر الشعبة عشان تشوف اختباراتها، أو تنشئ لها اختبار.</div>`}`;
   $("#aexg").onchange = e => { S.aExG = e.target.value || null; S.exView = null; render(); };
+  const r = $("#exAllR"); if (r) r.onclick = () => { S._allEx = null; render(); };
+  el.querySelectorAll("[data-exrem]").forEach(b => b.onclick = () => examRemModal(b.dataset.exrem));
+  el.querySelectorAll("[data-exgo]").forEach(b => b.onclick = () => { S.aExG = b.dataset.exgo; S.exView = null; render(); window.scrollTo(0, 0); });
   if (g) bindExamsTab(g);
 }
 function adminGroups(el){
