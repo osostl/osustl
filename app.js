@@ -979,7 +979,7 @@ function startData(){
   }
 }
 function fail(err){ console.error(err); $("#app").innerHTML = `<div class="notice err">تعذّر تحميل البيانات. ${err && err.code === "permission-denied" ? "حسابك ما عنده صلاحية، أو قواعد الحماية في Firebase تحتاج تحديث." : "تأكد من الاتصال وحدّث الصفحة."}</div>`; }
-function stopAll(){ S.subs.forEach(u => u()); S.subs = []; S.courses = null; S._crsOpen = null; S.signReqs = null; stopAtt(); stopAdminSubs(); S.trainers = {}; S.groups = {}; S.secrets = {}; S.students = {}; S.stSecrets = {}; S.grades = {}; S.myStudent = null; S.myAtt = []; S.myResults = []; S.myExc = []; S.myWarn = []; S.myEvals = []; S.myExams = []; S.mySubs = {}; S.exTake = null; S._exAns = null; clearInterval(S._exTimer); S.exams = {}; S.exView = null; S.hrStaff = null; S.hrAtt = null; S.camp = null; S._campOn = false; S.campExam = null; S._campLes = null; S.excuses = []; S.warnings = {}; S.sTab = "home"; S._trainerSynced = false; S.ann.trainers = []; S.ann.students = []; renderAnn(); S._msgSub = false; S.inbox = []; S.inboxRead = new Set(); renderInboxBar(); }
+function stopAll(){ S.subs.forEach(u => u()); S.subs = []; S.courses = null; S._crsOpen = null; S.signReqs = null; stopAtt(); stopAdminSubs(); S.trainers = {}; S.groups = {}; S.secrets = {}; S.students = {}; S.stSecrets = {}; S.grades = {}; S.myStudent = null; S.myAtt = []; S.myResults = []; S.myExc = []; S.myWarn = []; S.myEvals = []; S.myExams = []; S.mySubs = {}; S.myTvtc = undefined; S._tvtc = null; S.exTake = null; S._exAns = null; clearInterval(S._exTimer); S.exams = {}; S.exView = null; S.hrStaff = null; S.hrAtt = null; S.camp = null; S._campOn = false; S.campExam = null; S._campLes = null; S.excuses = []; S.warnings = {}; S.sTab = "home"; S._trainerSynced = false; S.ann.trainers = []; S.ann.students = []; renderAnn(); S._msgSub = false; S.inbox = []; S.inboxRead = new Set(); renderInboxBar(); }
 
 function afterData(){
   if (S._finModal && $("#modal").classList.contains("on") && S._finDraw && !busyEditing()) S._finDraw();
@@ -3827,10 +3827,11 @@ function renderStudent(app){
   const approved = cards.filter(c => c.r);
   const avgMark = approved.length ? (approved.reduce((a,c) => a + c.r.mark, 0) / approved.length).toFixed(1) : null;
   const rows = []; gs.forEach(g => sessionsFor(g, st.gender, st.shift).forEach(s => rows.push({course: g.course, trainer: tName(g.trainerId), s})));
+  if (S.myTvtc === undefined && S.myNum) { S.myTvtc = ""; getDoc(ref("tvtcRec/" + S.myNum)).then(d => { const u = d.exists() ? d.data().url : ""; if (u && tvtcOk(u)) { S.myTvtc = u; if ((S.sTab || "home") === "home" && !busyEditing()) render(); } }).catch(() => {}); }
   app.innerHTML = `
   <div class="card">
     <h2>${esc(st.name)}</h2>
-    <div class="row"><span class="code">${esc(st.num)}</span><span class="pill ${st.gender}">${GENDER[st.gender] || ""}</span></div>
+    <div class="row"><span class="code">${esc(st.num)}</span><span class="pill ${st.gender}">${GENDER[st.gender] || ""}</span>${S.myTvtc ? `<a class="btn sm gold" target="_blank" rel="noopener" href="${esc(S.myTvtc)}">📄 سجلي التدريبي الرسمي</a>` : ""}</div>
     <div class="stats" style="margin-top:12px">
       <div class="stat"><div class="n">${gs.length}</div><div class="l">مقررات</div></div>
       <div class="stat"><div class="n">${avgAtt === null ? "—" : avgAtt + "%"}</div><div class="l">متوسط الحضور</div></div>
@@ -4302,8 +4303,9 @@ function gradesEditor(g, who){
     ${who === "trainer" && status === "submitted" ? `<div class="notice" style="margin-top:10px">رفعت الدرجات، وهي الحين عند الشؤون الأكاديمية للاعتماد. ما تقدر تعدّلها إلا إذا رجعوها لك.</div>` : ""}
     ${status === "approved" ? `<div class="notice" style="margin-top:10px">الدرجات معتمدة وتظهر للطلاب في بوابتهم.</div>` : ""}
     <p class="muted">الدرجة من 100، والنجاح من ${PASS}. مرصود ${filled} من ${st.length}.</p>
-    <div class="tbl"><table><thead><tr><th>م</th><th class="nm">الاسم</th><th>الرقم</th><th>الدرجة</th><th>التقدير</th></tr></thead><tbody>
-    ${st.map((s,i) => { const m = marks[s.id]; return `<tr><td>${i+1}</td><td class="nm">${esc(s.name)}</td><td>${esc(s.sid || "—")}</td>
+    ${g.labCode ? `<p class="muted" style="margin:0 0 6px">عمود «المختبر» = متوسط درجات تمارين ${esc(g.labCode)} الآلية في مختبر الأمن السيبراني (للمرجعية، وأنت تحدد وزنها في الدرجة).</p>` : ""}
+    <div class="tbl"><table><thead><tr><th>م</th><th class="nm">الاسم</th><th>الرقم</th>${g.labCode ? "<th>المختبر</th>" : ""}<th>الدرجة</th><th>التقدير</th></tr></thead><tbody>
+    ${st.map((s,i) => { const m = marks[s.id]; return `<tr><td>${i+1}</td><td class="nm">${esc(s.name)}</td><td>${esc(s.sid || "—")}</td>${g.labCode ? `<td data-lab="${esc(s.sid || "")}" class="muted">…</td>` : ""}
       <td>${editable ? `<input type="number" min="0" max="100" step="0.5" data-mark="${esc(s.id)}" value="${typeof m === "number" ? m : ""}" style="width:84px;padding:6px">` : (typeof m === "number" ? `<b>${m}</b>` : "—")}</td>
       <td>${typeof m === "number" ? `<span class="pill ${m >= PASS ? "p" : "a"}">${letter(m)}</span>` : ""}</td></tr>`; }).join("")}
     </tbody></table></div>
@@ -4328,7 +4330,16 @@ function readMarks(g){
   });
   return bad ? null : marks;
 }
+// lab grades (labGrades, written by the lab service): average per trainee for this course's lab code
+async function labGradesFill(g){
+  if (!g.labCode) return;
+  try { const sn = await getDocs(query(collection(db, "labGrades"), where("course", "==", g.labCode))); const A = {};
+    sn.docs.forEach(d => { const x = d.data(); (A[x.num] = A[x.num] || []).push(+x.score || 0); });
+    document.querySelectorAll("[data-lab]").forEach(td => { const a = A[td.dataset.lab]; td.classList.remove("muted"); td.innerHTML = a ? `<b>${Math.round(a.reduce((p, c) => p + c, 0) / a.length)}%</b> <span class="muted">(${a.length})</span>` : "—"; });
+  } catch (e) { document.querySelectorAll("[data-lab]").forEach(td => td.textContent = "—"); }
+}
 function bindGrades(g, who){
+  labGradesFill(g);
   const gd = () => S.grades[g.id] || {};
   const base = status => {
     const marks = readMarks(g); if (!marks) { toast("فيه درجة غير صحيحة، لازم تكون بين 0 و100"); return null; }
@@ -5158,6 +5169,38 @@ function nameLinkCard(el){ ensureFin(); ensureSec();
     draw();
   };
 }
+/* TVTC training record: one official link per trainee (tvtcRec/{num}), set by the administration or academic affairs */
+const tvtcOk = u => { try { const x = new URL(String(u).trim()); return x.protocol === "https:" && (x.hostname === "tvtc.gov.sa" || x.hostname.endsWith(".tvtc.gov.sa")); } catch { return false; } };
+async function tvtcLoad(force){ if (S._tvtc && !force) return S._tvtc; const sn = await getDocs(collection(db, "tvtcRec")); S._tvtc = {}; sn.docs.forEach(d => S._tvtc[d.id] = d.data().url || ""); return S._tvtc; }
+async function tvtcSave(num, url){
+  const st = S.students[num] || {};
+  if (url) { if (!tvtcOk(url)) return toast("الرابط لازم يكون من موقع المؤسسة (tvtc.gov.sa)"); await setDoc(ref("tvtcRec/" + num), {url: url.trim(), by: S.adminRole, at: serverTimestamp()}); S._tvtc[num] = url.trim(); logAction("ربط السجل التدريبي", `${st.name || ""} · ${num}`); }
+  else { await deleteDoc(ref("tvtcRec/" + num)); delete S._tvtc[num]; logAction("إلغاء ربط السجل التدريبي", `${st.name || ""} · ${num}`); }
+}
+async function tvtcPanel(load){
+  const out = $("#tvOut"); if (!out) return;
+  if (load) { out.innerHTML = `<p class="muted">جاري التحميل…</p>`; try { await tvtcLoad(true); } catch (e) { console.error(e); out.innerHTML = `<p class="muted">تعذّر التحميل. تأكد إن قواعد Firebase محدّثة.</p>`; return; } }
+  const T = S._tvtc || {}, L = Object.values(S.students).sort((a, b) => String(a.name).localeCompare(String(b.name), "ar")), done = L.filter(s => T[s.num]).length;
+  out.innerHTML = `<div class="row" style="gap:6px;align-items:center"><span class="pill p">مربوط ${done}</span><span class="pill a">بدون رابط ${L.length - done}</span><input type="text" id="tvQ" class="grow" placeholder="ابحث بالاسم أو الرقم" value="${esc(S._tvQ || "")}"><select id="tvF" style="width:auto"><option value="">الكل</option><option value="no" ${S._tvF === "no" ? "selected" : ""}>بدون رابط</option><option value="yes" ${S._tvF === "yes" ? "selected" : ""}>مربوط</option></select></div><div class="list" id="tvL" style="margin-top:8px"></div>`;
+  const draw = () => { const q = norm(S._tvQ || ""), f = S._tvF || "";
+    const items = L.filter(s => (!q || norm(s.name).includes(q) || s.num.includes(q)) && (!f || (f === "yes") === !!T[s.num])).slice(0, 150);
+    $("#tvL").innerHTML = items.map(s => `<div class="item"><span class="grow">${T[s.num] ? "✅" : "▫️"} ${esc(s.name)} <span class="muted">${esc(s.num)}</span></span>${T[s.num] ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(T[s.num])}">فتح</a>` : ""}<button class="btn sm ${T[s.num] ? "" : "gold"}" data-tve="${esc(s.num)}">${T[s.num] ? "تعديل" : "+ إضافة"}</button>${T[s.num] ? `<button class="btn sm" data-tvd="${esc(s.num)}">إلغاء</button>` : ""}</div>`).join("") || `<p class="muted">ما فيه نتائج.</p>`;
+    $("#tvL").querySelectorAll("[data-tve]").forEach(b => b.onclick = async () => { const n = b.dataset.tve, u = prompt("الصق رابط السجل التدريبي من موقع المؤسسة لـ " + (S.students[n] || {}).name, T[n] || ""); if (u === null || !u.trim()) return; try { await tvtcSave(n, u); toast("انحفظ الرابط"); tvtcPanel(false); } catch (e) { handleWriteErr(e); } });
+    $("#tvL").querySelectorAll("[data-tvd]").forEach(b => b.onclick = async () => { const n = b.dataset.tvd; if (!confirm("تلغي ربط السجل التدريبي لـ " + (S.students[n] || {}).name + "؟")) return; try { await tvtcSave(n, ""); toast("انلغى الربط"); tvtcPanel(false); } catch (e) { handleWriteErr(e); } }); };
+  draw();
+  $("#tvQ").oninput = e => { S._tvQ = e.target.value; draw(); }; $("#tvF").onchange = e => { S._tvF = e.target.value; draw(); };
+}
+// Excel columns: «الرقم التدريبي» (or «الاسم») and «الرابط»
+async function tvtcImport(file){
+  let rows; try { const X = await loadXLSX(); const wb = X.read(await file.arrayBuffer()); rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval: ""}); } catch (e) { console.error(e); return toast("تعذّر قراءة الملف"); }
+  try { await tvtcLoad(true); } catch (e) { return handleWriteErr(e); }
+  let ok = 0, bad = []; const byName = {}; Object.values(S.students).forEach(s => (byName[norm(s.name)] = byName[norm(s.name)] || []).push(s.num));
+  for (const r of rows) { const url = String(r["الرابط"] || r["رابط السجل"] || "").trim(); let num = String(r["الرقم التدريبي"] || r["الرقم"] || "").trim();
+    if (!num || !S.students[num]) { const m = byName[norm(r["الاسم"] || "")] || []; num = m.length === 1 ? m[0] : ""; }
+    if (!num || !tvtcOk(url)) { bad.push(String(r["الاسم"] || r["الرقم التدريبي"] || "?")); continue; }
+    try { await tvtcSave(num, url); ok++; } catch (e) { handleWriteErr(e); break; } }
+  toast(`انربط ${ok} متدرب`); tvtcPanel(false); if (bad.length) $("#tvOut").insertAdjacentHTML("afterbegin", `<div class="notice">ما انربطوا (${bad.length}): ${esc(bad.slice(0, 30).join("، "))}</div>`);
+}
 function adminStudents(el){ adminStudents0(el); fillMount(el, "st"); }
 function adminStudents0(el){ ensureSec();
   const list = Object.values(S.students).sort((a,b) => a.num.localeCompare(b.num));
@@ -5177,6 +5220,10 @@ function adminStudents0(el){ ensureSec();
     <p class="muted" style="margin-top:0">بطاقة بمقاس البطاقة البنكية، فيها الشعار والاسم والرقم التدريبي وQR. 8 بطاقات في كل صفحة A4، تطبعها وتقصها أو تطبعها على طابعة بطاقات.</p>
     <div class="row"><select id="idSel" class="grow"><option value="all">كل المتدربين (${list.length})</option>${sortedGroups().map(g => `<option value="g:${esc(g.id)}">${esc(g.course)} · ${esc(tName(g.trainerId))} (${(g.memberNums || []).length})</option>`).join("")}</select><button class="btn gold sm" id="idPrint">طباعة البطاقات</button></div>
     <p class="muted">لبطاقة متدرب واحد: زر «الملف» قدام اسمه ثم «طباعة بطاقته».</p></div>
+  ${["admin", "academic"].includes(S.adminRole) ? `<div class="card"><h2>📄 السجل التدريبي (المؤسسة العامة)</h2>
+    <p class="muted" style="margin-top:0">رابط سجل كل متدرب في موقع المؤسسة العامة للتدريب التقني والمهني. يطلع له زر «سجلي التدريبي الرسمي» في بوابته. يظهر للمتدرب نفسه والإدارة العامة والشؤون الأكاديمية بس.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm gold" id="tvOpen">عرض وتعديل الروابط</button><label class="btn sm" style="cursor:pointer">📥 استيراد Excel<input type="file" id="tvX" accept=".xlsx,.xls,.csv" hidden></label></div>
+    <div id="tvOut" style="margin-top:8px"></div></div>` : ""}
   ${["admin", "academic"].includes(S.adminRole) ? `<div class="card"><h2>نواقص المستندات</h2>
     <p class="muted" style="margin-top:0">مين ما عنده في ملفه: الهوية، أو شهادة الثانوي، أو العقد. ترفعها من زر «الملف» قدام اسمه، أو من الحساب المالي.</p>
     <button class="btn sm gold" id="dmGo">فحص النواقص</button><div id="dmOut" style="margin-top:8px"></div></div>` : ""}
@@ -5265,6 +5312,7 @@ function adminStudents0(el){ ensureSec();
   $("#xRun").onclick = () => runExcelImport();
   $("#idPrint").onclick = () => { const v = $("#idSel").value; printIdCards(v === "all" ? list.map(s => s.num) : ((S.groups[v.slice(2)] || {}).memberNums || []).slice().sort()); };
   $("#pfX").onclick = exportProfiles;
+  if ($("#tvOpen")) { $("#tvOpen").onclick = () => tvtcPanel(true); $("#tvX").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) tvtcImport(f); }; if (S._tvtc) tvtcPanel(false); }
   if ($("#dmGo")) $("#dmGo").onclick = e => { e.target.disabled = true; docsMissing(el).catch(x => { console.error(x); toast("تعذّر الفحص"); }).finally(() => { e.target.disabled = false; }); };
 }
 
@@ -8322,6 +8370,11 @@ function labCard(el){
   <p class="muted" style="margin-top:0">${S.role === "admin" ? "تدخل كتقني عام بصلاحية كاملة على كل المقررات والشعب." : S.role === "trainer" ? "تدخل بشعبك فقط: فتح التمارين للمتدربين، المتابعة، والتقييم." : "تمارينك العملية في بيئة خاصة بك، بالترتيب حسب ما يفتحه المدرب."}</p>
   <button class="btn pri" type="button" id="labGo">دخول المختبر ↗</button></div>`);
   const b = el.querySelector("#labGo"); if (b) b.onclick = () => openLab();
+  if (S.role === "student") getDocs(query(collection(db, "labGrades"), where("num", "==", S.myNum))).then(sn => {
+    const by = {}; sn.docs.forEach(d => { const x = d.data(); (by[x.course] = by[x.course] || []).push(x); });
+    const c = el.querySelector("#labCard"); if (!c || !sn.size) return;
+    c.insertAdjacentHTML("beforeend", `<h3 style="margin:12px 0 4px">درجاتي في المختبر</h3><div class="list">${Object.entries(by).map(([k, a]) => `<div class="item"><span class="grow">${esc(k)} · ${a.length} تمرين</span><b>${Math.round(a.reduce((p, x) => p + (+x.score || 0), 0) / a.length)}%</b></div>`).join("")}</div>`);
+  }).catch(() => {});
 }
 /* where the Firestore reads go: the totals the devices sent today and yesterday, by account type and collection (estimate) */
 const RM_N = {trainer: "المدربين", student: "المتدربين", server: "الخادم (النسخة الاحتياطية والتذكير والإشعارات)"};
