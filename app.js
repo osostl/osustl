@@ -979,7 +979,7 @@ function startData(){
   }
 }
 function fail(err){ console.error(err); $("#app").innerHTML = `<div class="notice err">تعذّر تحميل البيانات. ${err && err.code === "permission-denied" ? "حسابك ما عنده صلاحية، أو قواعد الحماية في Firebase تحتاج تحديث." : "تأكد من الاتصال وحدّث الصفحة."}</div>`; }
-function stopAll(){ S.subs.forEach(u => u()); S.subs = []; S.courses = null; S._crsOpen = null; S.signReqs = null; stopAtt(); stopAdminSubs(); S.trainers = {}; S.groups = {}; S.secrets = {}; S.students = {}; S.stSecrets = {}; S.grades = {}; S.myStudent = null; S.myAtt = []; S.myResults = []; S.myExc = []; S.myWarn = []; S.myEvals = []; S.myExams = []; S.mySubs = {}; S.myTvtc = undefined; S._tvtc = null; S.exTake = null; S._exAns = null; clearInterval(S._exTimer); S.exams = {}; S.exView = null; S.hrStaff = null; S.hrAtt = null; S.camp = null; S._campOn = false; S.campExam = null; S._campLes = null; S.excuses = []; S.warnings = {}; S.sTab = "home"; S._trainerSynced = false; S.ann.trainers = []; S.ann.students = []; renderAnn(); S._msgSub = false; S.inbox = []; S.inboxRead = new Set(); renderInboxBar(); }
+function stopAll(){ S.subs.forEach(u => u()); S.subs = []; S.courses = null; S._crsOpen = null; S.signReqs = null; stopAtt(); stopAdminSubs(); S.trainers = {}; S.groups = {}; S.secrets = {}; S.students = {}; S.stSecrets = {}; S.grades = {}; S.myStudent = null; S.myAtt = []; S.myResults = []; S.myExc = []; S.myWarn = []; S.myEvals = []; S.myExams = []; S.mySubs = {}; S.myTvtc = undefined; S._tvtc = null; S._labG = null; S.exTake = null; S._exAns = null; clearInterval(S._exTimer); S.exams = {}; S.exView = null; S.hrStaff = null; S.hrAtt = null; S.camp = null; S._campOn = false; S.campExam = null; S._campLes = null; S.excuses = []; S.warnings = {}; S.sTab = "home"; S._trainerSynced = false; S.ann.trainers = []; S.ann.students = []; renderAnn(); S._msgSub = false; S.inbox = []; S.inboxRead = new Set(); renderInboxBar(); }
 
 function afterData(){
   if (S._finModal && $("#modal").classList.contains("on") && S._finDraw && !busyEditing()) S._finDraw();
@@ -3863,6 +3863,7 @@ function renderStudent(app){
   { const pc = pulseCard(cards, st); if (pc) { app.querySelector(".card").insertAdjacentHTML("afterend", pc); bindPulse(app); } }
   app.querySelectorAll("[data-join]").forEach(b => b.onclick = () => { const g = S.groups[b.dataset.join]; if (g) joinLecture(g, b); });
   app.querySelectorAll("[data-splay]").forEach(b => b.onclick = () => { const [gid, i] = b.dataset.splay.split("|"), g = S.groups[gid]; if (g) playRec(g, (g.recordings || [])[Number(i)]); });
+  labCard(app);   // للمتدرب في شعبة مربوطة بالمختبر: زر الدخول ودرجاته في المختبر
 }
 
 function studentAtt(el){
@@ -4095,6 +4096,7 @@ function renderTrainer(app){
     $("#srOpen").onclick = () => { S.sreqOpen = true; render(); window.scrollTo(0, 0); };
     if ($("#tmOpen")) $("#tmOpen").onclick = () => { S.trMail = true; render(); window.scrollTo(0, 0); };
     $("#tcOpen").onclick = () => { S.trChat = true; render(); window.scrollTo(0, 0); };
+    labCard(app);   // بطاقة مختبر الأمن السيبراني لمدربي الشعب المربوطة بالمختبر
     return;
   }
   const g = S.groups[S.tGroup];
@@ -5264,7 +5266,7 @@ function adminStudents0(el){ ensureSec();
         <span class="pill ${(S.stPhones || {})[s.num] ? "p" : ""}" dir="ltr">${esc((S.stPhones || {})[s.num] || "بدون جوال")}</span>
         <button class="btn sm gold" data-wa="${esc(s.num)}">واتساب</button>
         <button class="btn sm" data-srep="${esc(s.num)}">كشف PDF</button><button class="btn sm" data-sxls="${esc(s.num)}">Excel</button>
-        <button class="btn sm" data-sprof="${esc(s.num)}">الملف</button><button class="btn sm" data-scopy="${esc(s.num)}">نسخ</button><button class="btn sm" data-snew="${esc(s.num)}">رمز جديد</button><button class="btn sm" data-sdis="${esc(s.num)}">${(S.disabled || {})[s.num] ? "تفعيل" : "تعطيل"}</button><button class="btn sm danger" data-sdel="${esc(s.num)}">حذف</button></div>`;
+        <button class="btn sm" data-sprof="${esc(s.num)}">✏️ الملف والتعديل</button><button class="btn sm" data-scopy="${esc(s.num)}">نسخ</button><button class="btn sm" data-snew="${esc(s.num)}">رمز جديد</button><button class="btn sm" data-sdis="${esc(s.num)}">${(S.disabled || {})[s.num] ? "تفعيل" : "تعطيل"}</button><button class="btn sm danger" data-sdel="${esc(s.num)}">حذف</button></div>`;
     }).join("") || `<div class="card empty">${list.length ? "ما فيه نتائج" : "ما فيه طلاب بعد. استورد الملف من تحت."}</div>`;
     el.querySelectorAll("[data-wa]").forEach(b => b.onclick = () => openWhatsApp(b.dataset.wa));
     el.querySelectorAll("[data-ssh]").forEach(x => x.onchange = async () => { try { await setDoc(ref("students/" + x.dataset.ssh), {shift: x.value}, {merge: true}); logAction("تعديل فترة طالب", `${(S.students[x.dataset.ssh] || {}).name || x.dataset.ssh} · ${x.value || "كل الفترات"}`); toast("انحفظت الفترة"); } catch (e) { handleWriteErr(e); } });
@@ -7056,6 +7058,10 @@ function openProfile(num, fromFin){
   $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0;font-family:var(--display);color:var(--green);font-weight:600">ملف المتدرب · ${esc(st.name)}</h2><button class="btn sm" id="pfx">إغلاق</button></div>
     <p class="muted" style="margin:0">الرقم الأكاديمي ${esc(num)} · البيانات هذي تشوفها الإدارة والشؤون الأكاديمية بس.</p>
     <div class="row">
+      <label class="f grow" for="pfName" style="flex:3">الاسم الكامل<input type="text" id="pfName" maxlength="80" value="${esc(st.name || "")}"></label>
+      <label class="f grow" for="pfGen">الجنس<select id="pfGen">${Object.keys(GENDER).map(k => `<option value="${k}" ${st.gender === k ? "selected" : ""}>${GENDER[k]}</option>`).join("")}</select></label>
+    </div>
+    <div class="row">
       <label class="f grow" for="pfNid">رقم الهوية / الإقامة<input type="text" id="pfNid" inputmode="numeric" dir="ltr" maxlength="10" value="${esc(p.nid || "")}"></label>
       <label class="f grow" for="pfDob">تاريخ الميلاد<input type="date" id="pfDob" value="${esc(p.dob || "")}"></label>
       <label class="f grow" for="pfNat">الجنسية<select id="pfNat"><option value="">—</option>${NATS.map(n => `<option ${p.nat === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
@@ -7090,7 +7096,26 @@ function openProfile(num, fromFin){
     if (ph && !/^9665\d{8}$/.test(ph)) return toast("جوال المتدرب غير صحيح");
     if (gp && !/^9665\d{8}$/.test(gp)) return toast("جوال ولي الأمر غير صحيح");
     const d = {nid, dob: $("#pfDob").value, nat: $("#pfNat").value, phone: ph, gphone: gp, email: $("#pfE").value.trim().slice(0, 120), edu: $("#pfEdu").value.trim().slice(0, 60), city: $("#pfCity").value.trim().slice(0, 80), note: $("#pfN").value.trim().slice(0, 600)};
-    try { await setDoc(ref("studentSecrets/" + num), d, {merge: true}); S.stProf[num] = {...p, ...d}; if (ph) S.stPhones[num] = ph; logAction("ملف متدرب", `${st.name} · ${num}`); toast("انحفظ الملف"); closeModal(); }
+    const nm = $("#pfName").value.replace(/\s+/g, " ").trim(), gn = $("#pfGen").value;
+    if (nm.split(" ").length < 2) return toast("اكتب الاسم الكامل (اسمين على الأقل)");
+    const other = Object.values(S.students).find(x => x.num !== num && norm(x.name) === norm(nm));
+    if (other && !$("#pfName").dataset.sure) { $("#pfName").dataset.sure = "1"; return toast(`فيه متدرب ثاني بنفس الاسم (${other.num}). اضغط حفظ مرة ثانية للتأكيد`); }
+    const renamed = nm !== st.name || gn !== st.gender;
+    try {
+      const bt = writeBatch(db);
+      bt.set(ref("studentSecrets/" + num), d, {merge: true});
+      if (renamed) {
+        bt.set(ref("students/" + num), {name: nm, gender: gn}, {merge: true});
+        Object.values(S.groups).filter(g => (g.memberNums || []).includes(num)).forEach(g => {
+          const c = clone(g); delete c.id; c.students = (c.students || []).map(x => x.sid === num ? {...x, name: nm, gender: gn} : x);
+          bt.set(ref("groups/" + g.id), c);
+        });
+      }
+      await bt.commit();
+      S.stProf[num] = {...p, ...d}; if (ph) S.stPhones[num] = ph;
+      if (renamed) { logAction("تعديل اسم متدرب", `${st.name} ← ${nm} · ${num}`); st.name = nm; st.gender = gn; }
+      logAction("ملف متدرب", `${nm} · ${num}`); toast("انحفظ الملف"); closeModal(); if (renamed) render();
+    }
     catch (e) { handleWriteErr(e); }
   };
 }
@@ -8382,9 +8407,9 @@ function labCard(el){
   <p class="muted" style="margin-top:0">${S.role === "admin" ? "تدخل كتقني عام بصلاحية كاملة على كل المقررات والشعب." : S.role === "trainer" ? "تدخل بشعبك فقط: فتح التمارين للمتدربين، المتابعة، والتقييم." : "تمارينك العملية في بيئة خاصة بك، بالترتيب حسب ما يفتحه المدرب."}</p>
   <button class="btn pri" type="button" id="labGo">دخول المختبر ↗</button></div>`);
   const b = el.querySelector("#labGo"); if (b) b.onclick = () => openLab();
-  if (S.role === "student") getDocs(query(collection(db, "labGrades"), where("num", "==", S.myNum))).then(sn => {
-    const by = {}; sn.docs.forEach(d => { const x = d.data(); (by[x.course] = by[x.course] || []).push(x); });
-    const c = el.querySelector("#labCard"); if (!c || !sn.size) return;
+  if (S.role === "student") (S._labG = S._labG || getDocs(query(collection(db, "labGrades"), where("num", "==", S.myNum))).then(sn => sn.docs.map(d => d.data())).catch(() => [])).then(rows => {   // مرة وحدة بالجلسة
+    const by = {}; rows.forEach(x => { (by[x.course] = by[x.course] || []).push(x); });
+    const c = el.querySelector("#labCard"); if (!c || !rows.length) return;
     c.insertAdjacentHTML("beforeend", `<h3 style="margin:12px 0 4px">درجاتي في المختبر</h3><div class="list">${Object.entries(by).map(([k, a]) => `<div class="item"><span class="grow">${esc(k)} · ${a.length} تمرين</span><b>${Math.round(a.reduce((p, x) => p + (+x.score || 0), 0) / a.length)}%</b></div>`).join("")}</div>`);
   }).catch(() => {});
 }
