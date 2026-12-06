@@ -9253,10 +9253,10 @@ function finLateRows(rows){
 const CMD_T = [["today", "📌 وش أسوي اليوم"], ["risk", "🚨 الإنذار المبكر"], ["cash", "💰 التدفق النقدي"], ["sim", "🧮 ماذا لو؟"], ["anom", "🔎 الشذوذ"], ["health", "❤️ صحة المعهد"], ["demand", "📈 الطلب على البرامج"], ["late", "📞 التعامل مع المتأخرين"], ["ask", "🧠 اسأل المعهد"], ["col", "🎯 خطة التحصيل"], ["out", "🎓 توقع النتائج"], ["gov", "🛡 فحص الحوكمة"], ["con", "🤝 العقود والشراكات"], ["insp", "🏛 جاهزية الزيارة"], ["profit", "📊 الربحية"], ["dec", "📜 أثر القرارات"], ["price", "🏷 مختبر التسعير"], ["fun", "🧲 رحلة المتقدم"], ["cap", "🏫 الطاقة الاستيعابية"], ["sign", "✍️ الاعتماد الأسبوعي"], ["mytasks", "📤 متابعة مهامي"]];
 const CMD_G = [["day", "📌 اليوم", ["today", "mytasks", "health", "ask", "nl", "sign"]], ["money", "💰 المال", ["cash", "col", "late", "sim", "anom", "profit", "disc", "twin"]],
   ["stu", "🎓 الطلاب", ["risk", "out", "plan", "pulse", "exit", "exq"]], ["gov", "🛡 الحوكمة", ["gov", "riskreg", "obl", "ledger", "access", "audit", "ecc", "bcp", "insp", "dec"]],
-  ["grow", "📈 النمو", ["demand", "fun", "price", "con", "crm", "tender", "radar", "comp", "rep", "grads", "wa"]], ["ops", "🏫 التشغيل والأداء", ["cap", "sched", "subs", "trq", "staff", "okr", "owner"]]];
+  ["grow", "📈 النمو", ["demand", "fun", "ads", "cal", "grev", "price", "con", "crm", "tender", "radar", "comp", "rep", "grads", "wa"]], ["ops", "🏫 التشغيل والأداء", ["cap", "sched", "subs", "trq", "staff", "okr", "owner"]]];
 CMD_T.push(["riskreg", "🗂 سجل المخاطر"], ["obl", "📅 الالتزامات النظامية"], ["ledger", "🔏 السجل المختوم"], ["access", "🔐 مراجعة الصلاحيات"], ["audit", "🔍 التدقيق المستمر"], ["ecc", "🛡 الأمن السيبراني"], ["bcp", "🧯 استمرارية الأعمال"],
   ["owner", "📘 تقرير المالك"], ["okr", "🎯 أهداف الإدارات"], ["trq", "👨‍🏫 جودة المدربين"], ["disc", "🏷 حوكمة الخصومات"], ["staff", "🧑‍💼 تسرب الموظفين"], ["nl", "💬 أوامر بالكلام"],
-  ["crm", "🏢 عملاء الشركات"], ["tender", "📑 المناقصات"], ["radar", "📡 سوق العمل"], ["comp", "🔭 المنافسين"], ["rep", "⭐ السمعة"], ["grads", "🎓 الخريجين والتوظيف"], ["wa", "🤖 استقبال واتساب"], ["twin", "🪞 التوأم الرقمي"],
+  ["ads", "🔗 روابط الإعلانات"], ["cal", "🗓 تقويم المحتوى"], ["grev", "⭐ طلب تقييم Google"], ["crm", "🏢 عملاء الشركات"], ["tender", "📑 المناقصات"], ["radar", "📡 سوق العمل"], ["comp", "🔭 المنافسين"], ["rep", "⭐ السمعة"], ["grads", "🎓 الخريجين والتوظيف"], ["wa", "🤖 استقبال واتساب"], ["twin", "🪞 التوأم الرقمي"],
   ["sched", "🗓 الجدولة"], ["subs", "🔁 البدلاء"], ["exq", "🧪 جودة الاختبارات"], ["plan", "🧭 خطط النجاح"], ["exit", "🚪 أسباب الانسحاب"], ["pulse", "💓 نبض الرضا"]);
 const dAdd = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 const mAdd = (m, n) => { const x = new Date(m + "-15T12:00:00"); x.setMonth(x.getMonth() + n); return x.toISOString().slice(0, 7); };
@@ -10154,6 +10154,85 @@ function cmdNlV(B){
 
 // ---------- 14) عملاء الشركات والجهات (CRM) ----------
 const CRM_ST = [["lead", "فرصة"], ["talk", "تواصل"], ["quote", "عرض سعر"], ["nego", "تفاوض"], ["won", "تعاقد ✓"], ["lost", "خسارة"]], CRM_P = {lead: .1, talk: .25, quote: .5, nego: .75, won: 1, lost: 0};
+// ---------- 🔗 روابط الإعلانات: رابط لكل برنامج ومنصة، ونتيجة كل مصدر ----------
+const AD_SRC = [["snap", "سناب شات"], ["tiktok", "تيك توك"], ["ig", "إنستقرام"], ["x", "تويتر / إكس"], ["wa", "واتساب"], ["site", "موقع المعهد"]];
+function cmdAdsV(B){ if (!S.apps) watchApps();
+  const P = appProgs().filter(p => p.show !== false), pid = S._adP && P.some(p => p.id === S._adP) ? S._adP : (P[0] || {}).id || "", src = S._adS || "snap";
+  const url = pid ? applyUrl(`p=${encodeURIComponent(pid)}&src=${src}`) : "";
+  const A = (S.apps || []).filter(a => String(a.createdAt || "") >= dAdd(today(), -90)), by = {};
+  A.forEach(a => { const k = a.source || "غير محدد"; const x = by[k] = by[k] || {n: 0, e: 0, p: {}}; x.n++; if (a.status === "enrolled") x.e++; const pn = a.programName || "—"; x.p[pn] = (x.p[pn] || 0) + 1; });
+  const L = Object.entries(by).sort((a, b) => b[1].e - a[1].e || b[1].n - a[1].n);
+  B.innerHTML = `<div class="card"><h2 style="margin-top:0">🔗 روابط الإعلانات</h2>
+    <p class="muted" style="margin-top:0">لكل إعلان رابط خاص: يفتح صفحة البرنامج مباشرة بتفاصيله وزر «قدّم»، ويعبّي «كيف عرفت عن المعهد» بالمنصة تلقائياً. كذا تعرف أي منصة تجيب تسجيل فعلي، مو بس مشاهدات.</p>
+    ${P.length ? `<div class="row" style="gap:8px;flex-wrap:wrap"><label class="f grow">البرنامج<select id="adP">${P.map(p => `<option value="${esc(p.id)}" ${p.id === pid ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+      <label class="f" style="width:170px">المنصة<select id="adS">${AD_SRC.map(([k, v]) => `<option value="${k}" ${k === src ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
+    <div class="row" style="gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><div id="adQ" style="width:120px;height:120px;background:#fff;padding:6px;border-radius:8px"></div>
+      <div class="grow"><div class="code" dir="ltr" style="word-break:break-all;font-size:13px">${esc(url)}</div>
+      <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm gold" id="adC">نسخ الرابط</button><a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener">فتح الصفحة</a></div>
+      <p class="muted" style="font-size:13px;margin:6px 0 0">حطه في رابط الإعلان أو البايو. الـ QR للبوسترات والبروشورات.</p></div></div>`
+    : `<div class="notice">ما فيه برامج معروضة في صفحة التسجيل. أضفها من «القبول والتسجيل».</div>`}</div>
+    <div class="card"><h3 style="margin-top:0">نتيجة كل مصدر (آخر 90 يوم)</h3>
+      <div class="tbl"><table><thead><tr><th class="nm">المصدر</th><th>طلبات</th><th>سجّلوا فعلاً</th><th>نسبة التحويل</th><th class="nm">أكثر برنامج</th></tr></thead><tbody>
+      ${L.map(([k, x]) => { const top = Object.entries(x.p).sort((a, b) => b[1] - a[1])[0]; return `<tr><td class="nm">${esc(k)}</td><td>${x.n}</td><td><b>${x.e}</b></td><td>${pcI(x.e, x.n)}%</td><td class="nm">${esc(top ? top[0] : "")}</td></tr>`; }).join("") || `<tr><td colspan="5" class="muted">ما فيه طلبات آخر 90 يوم.</td></tr>`}</tbody></table></div>
+      <p class="muted" style="font-size:13px;margin:6px 0 0">«غير محدد» = اللي ما اختاروا المصدر. كل ما استخدمتوا روابط الإعلانات قلّ هذا الرقم وصار التقرير أدق.</p></div>`;
+  if ($("#adP")) { $("#adP").onchange = e => { S._adP = e.target.value; render(); }; $("#adS").onchange = e => { S._adS = e.target.value; render(); };
+    $("#adC").onclick = async () => { try { await navigator.clipboard.writeText(url); toast("انتسخ الرابط"); } catch { toast("المتصفح منع النسخ"); } };
+    loadQR().then(qrcode => { const q = qrcode(0, "M"); q.addData(url); q.make(); const x = $("#adQ"); if (x) x.innerHTML = q.createSvgTag({cellSize: Math.max(2, Math.floor(108 / q.getModuleCount())), margin: 0}); }).catch(() => {}); }
+}
+
+// ---------- 🗓 تقويم المحتوى: منشورات الأسبوع لحسابات المعهد ----------
+const CAL_PL = [["all", "كل الحسابات"], ["tiktok", "تيك توك"], ["ig", "إنستقرام"], ["snap", "سناب شات"], ["x", "إكس"], ["li", "لينكدإن"], ["wa", "حالة واتساب"]];
+const CAL_TY = [["reel", "مقطع"], ["img", "صورة / تصميم"], ["story", "ستوري"], ["text", "نص / ثريد"], ["live", "بث مباشر"]];
+const CAL_ST = [["idea", "فكرة"], ["ready", "جاهز"], ["done", "منشور ✓"]];
+const CAL_EP = [["بدون تركيب", "المختبر يشتغل من المتصفح على طول، لا برامج ولا إعدادات. افتح وابدأ تتدرب 💻"], ["بيئتك لك وحدك", "كل متدرب له بيئة أمن سيبراني خاصة فيه، يجرّب ويغلط ويتعلم بدون ما يأثر على أحد 🛡️"],
+  ["شركة نخيل", "تدرّب على شركة افتراضية كاملة: شبكة وخوادم وموظفين وسيناريوهات حقيقية 🏢"], ["أول تمرين", "من أول يوم تطبيق عملي، مو بس شرح نظري. هذا أول تمرين لك 🎯"],
+  ["تصحيح فوري", "تحل التمرين وتعرف نتيجتك فوراً، وتشوف وين غلطت وكيف تصلحه ✅"], ["علقت؟", "علقت في تمرين؟ عندك تلميحات ومساعد ذكي يوجهك بدون ما يعطيك الحل جاهز 💡"],
+  ["بايثون للأمن", "تتعلم بايثون وتستخدمها في أدوات الأمن السيبراني بنفسك 🐍"], ["من الصفر إلى محترف", "مسار متدرج من الأساسيات لين المستوى الاحترافي، خطوة بخطوة 🚀"],
+  ["مدربك معك", "مدربك يتابع تقدمك داخل المختبر ويعرف وين تحتاج مساعدة 👨‍🏫"], ["مركز العمليات", "عِش يوم في مركز عمليات الأمن (SOC): تنبيهات وتحليل واستجابة 🖥️"],
+  ["تحدّي العلم المخفي", "تحدي: لقيت العلم المخفي؟ شارك المقطع مع واحد يحب التحديات 🚩"], ["ملف إنجازك", "كل تمرين تحله ينضاف لملف إنجازك، تعرضه على جهة العمل بعد التخرج 📁"],
+  ["انخترقت!", "وش يصير لما شركة تنخترق؟ وكيف يتصرف فريق الأمن؟ هذا اللي تتدرب عليه ⚠️"], ["الأحمر ضد الأزرق", "فريق يهاجم وفريق يدافع، وأنت في الوسط تتعلم الاثنين 🔴🔵"],
+  ["وش تشتغل بعد التخرج؟", "محلل SOC، مختبر اختراق، مستجيب للحوادث… وظائف مطلوبة في السوق السعودي 💼"], ["جرّب المختبر", "جاهز تبدأ؟ سجّل في دبلوم الأمن السيبراني بمعهد أسس، والرابط في البايو 🔗"]];
+function calSeed(){ const d0 = (() => { const x = new Date(today() + "T12:00:00"); x.setDate(x.getDate() + ((7 - x.getDay()) % 7 || 7)); return x.toISOString().slice(0, 10); })();
+  return CAL_EP.map(([t, c], i) => ({date: dAdd(d0, Math.floor(i / 3) * 7 + [0, 2, 4][i % 3]), time: "20:00", plat: "all", type: "reel", title: `${String(i + 1).padStart(2, "0")} · ${t}`, cap: c + "\n#معهد_أسس #الأمن_السيبراني #حائل", st: "ready", link: ""})); }
+function cmdCalV(B){
+  const F = [{k: "date", l: "التاريخ", t: "date", w: 150}, {k: "time", l: "الوقت", w: 90, def: "20:00"}, {k: "plat", l: "الحساب", t: "sel", o: CAL_PL, w: 140}, {k: "type", l: "النوع", t: "sel", o: CAL_TY, w: 130}, {k: "st", l: "الحالة", t: "sel", o: CAL_ST, w: 120},
+    {k: "title", l: "العنوان", w: 300}, {k: "cap", l: "نص المنشور (الكابشن)", t: "area"}, {k: "link", l: "رابط المنشور بعد النشر", w: 300}];
+  const lab = (o, v) => (o.find(([a]) => a === v) || [, v || ""])[1], wk = dAdd(today(), 7), in7 = r => r.date >= today() && r.date < wk;
+  gmCrud(B, {pre: "cal", title: "🗓 تقويم المحتوى", req: "title", fields: F, seed: {l: "إضافة سلسلة مقاطع المختبر (16 مقطع، 3 بالأسبوع)", items: calSeed()},
+    intro: "جدول منشورات حسابات المعهد: وش ينزل، ومتى، وعلى أي حساب، ونصه جاهز. ترسل منشورات الأسبوع لإدارة التسويق بمهمة وحدة.",
+    sort: (a, b) => String(a.date || "9").localeCompare(String(b.date || "9")) || String(a.time || "").localeCompare(String(b.time || "")),
+    head: L => { const nx = L.filter(in7), late = L.filter(r => r.date && r.date < today() && r.st !== "done");
+      return `<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center"><span class="pill">الـ 7 أيام الجاية ${nx.length}</span><span class="pill p">منشور ${L.filter(r => r.st === "done").length}</span>${late.length ? `<span class="pill a">فات موعده ${late.length}</span>` : ""}<span class="grow"></span>${nx.length ? `<button class="btn sm pri" id="calT">📤 أرسل منشورات الأسبوع الجاي للتسويق</button>` : ""}</div>`; },
+    row: r => `<div class="row" style="gap:10px;align-items:flex-start;flex-wrap:wrap"><div style="min-width:86px;text-align:center"><b>${esc(String(r.date || "").slice(5))}</b><br><span class="muted" style="font-size:12px">${r.date ? esc(new Date(r.date + "T12:00:00").toLocaleDateString("ar-SA-u-ca-gregory", {weekday: "long"})) : ""} ${esc(r.time || "")}</span></div>
+      <div class="grow"><b>${esc(r.title)}</b> <span class="pill ${r.st === "done" ? "p" : r.date && r.date < today() ? "a" : ""}">${esc(lab(CAL_ST, r.st))}</span> <span class="muted">· ${esc(lab(CAL_PL, r.plat))} · ${esc(lab(CAL_TY, r.type))}</span>
+      ${r.cap ? `<div class="muted" style="white-space:pre-wrap;font-size:14px;margin-top:4px">${esc(r.cap)}</div>` : ""}${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener" style="font-size:13px">رابط المنشور</a>` : ""}</div></div>`,
+    after: (B, L) => { if ($("#calT")) $("#calT").onclick = e => { const nx = L.filter(in7);
+      sendBtn(e.target, () => gmTask("business", `منشورات الأسبوع (${nx.length})`, nx.map(r => `- ${r.date} ${r.time || ""} · ${lab(CAL_PL, r.plat)} · ${lab(CAL_TY, r.type)}: ${r.title}\n${r.cap || ""}`).join("\n\n") + "\n\nبعد النشر: رجّعوا رابط كل منشور.", 7, "normal")); }; }});
+}
+
+// ---------- ⭐ طلب تقييم Google: المتدربين الراضين حسب نبض الرضا ----------
+function cmdGrevV(B){
+  const G = cmdLoad("gm", () => gmAll(), {}); if (!G) return B.innerHTML = cmdWait();
+  const P = cmdLoad("pulse8", () => getDocs(query(collection(db, "pulse"), where("date", ">=", dAdd(wkStart(), -49)), limit(4000))).then(sn => sn.docs.map(d => d.data())), []); if (!P) return B.innerHTML = cmdWait();
+  const cfg = G["cfg-grev"] || {}, rurl = cfg.url || "", asked = id => G["grv-" + id];
+  const by = {}; P.forEach(p => { if (!p.num || !S.students[p.num]) return; const x = by[p.num] = by[p.num] || {n: 0, s: 0}; x.n++; x.s += Number(p.r) || 0; });
+  const all = Object.entries(by).filter(([, x]) => x.n >= 3 && x.s / x.n >= 4.3).map(([num, x]) => ({num, st: S.students[num], avg: x.s / x.n, n: x.n, ph: (S.stPhones || {})[num] || ""})).sort((a, b) => b.avg - a.avg || b.n - a.n);
+  const todo = all.filter(x => !asked(x.num)), done = all.length - todo.length;
+  const msg = x => `هلا ${String(x.st.name).split(" ")[0]} 🌿\nشكراً لك على ثقتك بمعهد أسس التقنية والقانون العالي للتدريب، ويسعدنا إنك مستمتع بالتدريب معنا.\nإذا تكرمت، تقييمك لنا على قوقل يفرق معنا كثير ويساعد غيرك يعرفنا:\n${rurl}\nشاكرين لك 🙏`;
+  B.innerHTML = `<div class="card"><h2 style="margin-top:0">⭐ طلب تقييم Google</h2>
+    <p class="muted" style="margin-top:0">المتدربين اللي تقييمهم في «نبض الرضا» آخر 8 أسابيع 4.3 من 5 أو أكثر (3 تقييمات على الأقل). ترسل لكل واحد رسالة واتساب جاهزة فيها رابط التقييم، ويتعلّم إنه انطلب منه عشان ما يتكرر.</p>
+    <div class="row" style="gap:8px;align-items:flex-end"><label class="f grow">رابط كتابة تقييم المعهد على قوقل<input id="grU" dir="ltr" value="${esc(rurl)}" placeholder="https://g.page/r/…/review"></label><button class="btn sm" id="grS">حفظ</button></div>
+    <p class="muted" style="font-size:13px;margin:6px 0 0">تلقاه في «ملف النشاط التجاري في Google» ← «اطلب تقييمات» ← انسخ الرابط.</p>
+    <div class="row" style="gap:8px;margin-top:8px"><span class="pill p">مرشحين ${todo.length}</span><span class="pill">انطلب منهم ${done}</span></div></div>
+    <div class="list">${rurl ? todo.slice(0, 60).map(x => `<div class="item"><div class="grow"><div class="t">${esc(x.st.name)}</div><div class="muted">${esc(x.num)} · رضاه ${x.avg.toFixed(1)} من 5 (${x.n} تقييم)</div></div>
+      ${x.ph ? `<button class="btn sm gold" data-grw="${esc(x.num)}">واتساب</button>` : `<span class="pill">بدون جوال</span>`}<button class="btn sm" data-grk="${esc(x.num)}">تم بدون إرسال</button></div>`).join("") || `<div class="card empty">ما فيه مرشحين للحين. يزيدون كل ما قيّم المتدربين محاضراتهم.</div>`
+      : `<div class="card empty">احفظ رابط التقييم فوق أول، وتطلع لك القائمة.</div>`}</div>`;
+  $("#grS").onclick = e => { const u = $("#grU").value.trim(); if (u && !/^https:\/\/\S+$/.test(u)) return toast("الرابط لازم يبدأ بـ https://"); sendBtn(e.target, async () => { await gmPut("cfg-grev", {url: u}); render(); }, "انحفظ ✓"); };
+  const mark = num => gmPut("grv-" + num, {num, at: new Date().toISOString()}).then(() => { logAction("طلب تقييم Google", `${S.students[num].name} · ${num}`); render(); }).catch(handleWriteErr);
+  B.querySelectorAll("[data-grw]").forEach(b => b.onclick = () => { const x = todo.find(y => y.num === b.dataset.grw); window.open(`https://wa.me/${x.ph}?text=${encodeURIComponent(msg(x))}`, "_blank", "noopener"); mark(x.num); });
+  B.querySelectorAll("[data-grk]").forEach(b => b.onclick = () => mark(b.dataset.grk));
+}
+
 function cmdCrmV(B){
   const F = [{k: "org", l: "الجهة", w: 240}, {k: "contact", l: "المسؤول", w: 180}, {k: "phone", l: "الجوال", w: 150}, {k: "stage", l: "المرحلة", t: "sel", o: CRM_ST, w: 130}, {k: "value", l: "القيمة المتوقعة", t: "num", w: 140},
     {k: "prog", l: "البرنامج / الاحتياج", w: 240}, {k: "seats", l: "عدد المتدربين", t: "num", w: 120}, {k: "next", l: "الإجراء القادم بتاريخ", t: "date", w: 170}, {k: "note", l: "ملاحظات وتاريخ التواصل", t: "area"}];
@@ -10533,7 +10612,7 @@ function cmdTab(el){
   $("#cmdRf").onclick = () => { S._cl = {}; S._gm = null; S._cmdLogs = null; S._kpiC = null; Object.keys(S.dr || {}).forEach(k => { S.dr[k].t = 0; }); toast("يتحدث…"); render(); };
   el.querySelectorAll("[data-cmg]").forEach(b => b.onclick = () => { S.cmdT = CMD_G.find(x => x[0] === b.dataset.cmg)[2][0]; S._gmEd = null; render(); });
   const B = $("#cmdB");
-  ({today: cmdTodayV, risk: cmdRiskV, cash: cmdCashV, sim: cmdSimV, anom: cmdAnomV, health: cmdHealthV, demand: cmdDemandV, late: cmdLateV, ask: cmdAskV, mytasks: cmdMyTasksV, riskreg: cmdRiskRegV, obl: cmdOblV, ledger: cmdLedgerV, access: cmdAccessV, audit: cmdAuditV, ecc: cmdEccV, bcp: cmdBcpV, owner: cmdOwnerV, okr: cmdOkrV, trq: cmdTrqV, disc: cmdDiscV, staff: cmdStaffV, nl: cmdNlV, crm: cmdCrmV, tender: cmdTenderV, radar: B => cmdIntelV(B, "radar"), comp: B => cmdIntelV(B, "comp"), rep: B => cmdIntelV(B, "rep"), grads: cmdGradsV, wa: cmdWaV, twin: cmdTwinV, sched: cmdSchedV, subs: cmdSubsV, exq: cmdExqV, plan: cmdPlanV, exit: cmdExitV, pulse: cmdPulseV, col: cmdColV, out: cmdOutV, gov: cmdGovV, con: cmdConV, insp: cmdInspV, profit: cmdProfitV, dec: cmdDecV, price: cmdPriceV, fun: cmdFunV, cap: cmdCapV, sign: cmdSignV})[t](B, {risk, cash, anom});
+  ({today: cmdTodayV, risk: cmdRiskV, cash: cmdCashV, sim: cmdSimV, anom: cmdAnomV, health: cmdHealthV, demand: cmdDemandV, late: cmdLateV, ask: cmdAskV, mytasks: cmdMyTasksV, riskreg: cmdRiskRegV, obl: cmdOblV, ledger: cmdLedgerV, access: cmdAccessV, audit: cmdAuditV, ecc: cmdEccV, bcp: cmdBcpV, owner: cmdOwnerV, okr: cmdOkrV, trq: cmdTrqV, disc: cmdDiscV, staff: cmdStaffV, nl: cmdNlV, crm: cmdCrmV, ads: cmdAdsV, cal: cmdCalV, grev: cmdGrevV, tender: cmdTenderV, radar: B => cmdIntelV(B, "radar"), comp: B => cmdIntelV(B, "comp"), rep: B => cmdIntelV(B, "rep"), grads: cmdGradsV, wa: cmdWaV, twin: cmdTwinV, sched: cmdSchedV, subs: cmdSubsV, exq: cmdExqV, plan: cmdPlanV, exit: cmdExitV, pulse: cmdPulseV, col: cmdColV, out: cmdOutV, gov: cmdGovV, con: cmdConV, insp: cmdInspV, profit: cmdProfitV, dec: cmdDecV, price: cmdPriceV, fun: cmdFunV, cap: cmdCapV, sign: cmdSignV})[t](B, {risk, cash, anom});
 }
 function cmdTodayV(B, {risk, cash, anom}){
   const it = cmdToday(risk, cash, anom), h = cmdHealth(risk, cash), ctx = {risk, cash, anom, h, it};

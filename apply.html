@@ -104,6 +104,10 @@ const Q = new URLSearchParams(location.search);
 let API = "", CFG = null, TAB = Q.get("ref") || Q.has("track") ? "track" : Q.has("apply") ? "apply" : "programs", T0 = Date.now(), PRE = Q.get("p") || "", CAT = "all", GEN = "all", OPEN = {};
 const CATS = {diploma: ["الدبلومات", "🎓"], qual: ["البرامج التأهيلية", "🎯"], dev: ["البرامج التطويرية", "📈"]}, GENS = {m: "رجالي", f: "نسائي", mf: "رجالي ونسائي"};
 const money = v => /^\d+(\.\d+)?$/.test(String(v || "").trim()) ? Number(v).toLocaleString("en-US") + " ر.س" : String(v || "");
+/* ad links: apply.html?p=<program>&src=snap opens that program straight away and fills «كيف عرفت عن المعهد» */
+const SRCMAP = {x: "تويتر / إكس", twitter: "تويتر / إكس", snap: "سناب شات", ig: "إنستقرام", insta: "إنستقرام", tiktok: "تيك توك", wa: "واتساب", site: "موقع المعهد", work: "جهة العمل"};
+let SRC = ""; try { SRC = SRCMAP[(Q.get("src") || "").toLowerCase()] || sessionStorage.getItem("asasSrc") || ""; if (SRC) sessionStorage.setItem("asasSrc", SRC); } catch {}
+let LANDED = false;
 let MREF = ""; try { MREF = (Q.get("m") || sessionStorage.getItem("asasM") || "").slice(0, 60); if (MREF) sessionStorage.setItem("asasM", MREF); } catch {}
 const DOCN = {id: "الهوية الوطنية", cert: "شهادة الثانوية العامة (معتمدة من نور)", photo: "صورة شخصية"};
 const DOCH = {id: "صورة واضحة للوجهين، أو PDF", cert: "اطبعها PDF من موقع نظام نور (noor.moe.gov.sa)", photo: ""};
@@ -156,6 +160,7 @@ function drawPrograms(){
   document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { CAT = b.dataset.c; drawPrograms(); });
   document.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { GEN = b.dataset.g; drawPrograms(); });
   document.querySelectorAll("[data-pid]").forEach(b => b.onclick = () => sheet(b.dataset.pid));
+  if (!LANDED && PRE && (CFG.programs || []).some(p => p.id === PRE)) { LANDED = true; sheet(PRE); }
 }
 function card(p){
   const tag = !p.apply ? `<span class="tag">التقديم مغلق</span>` : p.full ? `<span class="tag">قائمة انتظار</span>` : p.left !== null && p.left <= 10 ? `<span class="tag">باقي ${p.left} مقعد</span>` : "";
@@ -211,6 +216,7 @@ function drawApply(){
       <div id="msg" style="margin-top:12px"></div><button class="btn" id="go" type="submit" style="margin-top:8px">إرسال الطلب</button></div>
   </form>`;
   $("#F").onsubmit = submit;
+  { const sel = document.querySelector('#F select[name="source"]'); if (sel && SRC && !sel.value && [...sel.options].some(o => o.value === SRC || o.textContent === SRC)) sel.value = SRC; }
   if ($("#chg")) $("#chg").onclick = () => { PRE = ""; TAB = "programs"; draw(); };
   const pp = ap.find(p => p.id === PRE); if (pp && pp.gender !== "mf") $("[name=gender]").value = pp.gender;
 }
