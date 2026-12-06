@@ -5210,11 +5210,12 @@ async function renameStudents(ch){   // ch: {num: {name, gender?}}
   const nums = Object.keys(ch).filter(n => S.students[n]); if (!nums.length) return 0;
   const ops = [];
   nums.forEach(n => ops.push([ref("students/" + n), {name: ch[n].name, ...(ch[n].gender ? {gender: ch[n].gender} : {})}, true]));
+  if (finAccessUI()) nums.forEach(n => { if ((S.finAcc || {})[n]) ops.push([ref("finAccounts/" + n), {name: ch[n].name}, true]); });
   Object.values(S.groups).forEach(g => { if (!(g.memberNums || []).some(n => ch[n])) return;
     const c = clone(g); delete c.id; c.students = (c.students || []).map(x => ch[x.sid] ? {...x, name: ch[x.sid].name, ...(ch[x.sid].gender ? {gender: ch[x.sid].gender} : {})} : x);
     ops.push([ref("groups/" + g.id), c, false]); });
   for (let i = 0; i < ops.length; i += 400) { const bt = writeBatch(db); ops.slice(i, i + 400).forEach(([r, d, m]) => m ? bt.set(r, d, {merge: true}) : bt.set(r, d)); await bt.commit(); }
-  nums.forEach(n => { const st = S.students[n]; logAction("تعديل اسم متدرب", `${st.name} ← ${ch[n].name} · ${n}`); st.name = ch[n].name; if (ch[n].gender) st.gender = ch[n].gender; });
+  nums.forEach(n => { if (finAccessUI() && (S.finAcc || {})[n]) S.finAcc[n].name = ch[n].name; }); nums.forEach(n => { const st = S.students[n]; logAction("تعديل اسم متدرب", `${st.name} ← ${ch[n].name} · ${n}`); st.name = ch[n].name; if (ch[n].gender) st.gender = ch[n].gender; });
   return nums.length;
 }
 async function tvtcImport(file){
