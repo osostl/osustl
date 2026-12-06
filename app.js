@@ -5205,6 +5205,18 @@ async function tvtcPanel(load){
   $("#tvQ").oninput = e => { S._tvQ = e.target.value; draw(); }; $("#tvF").onchange = e => { S._tvF = e.target.value; draw(); };
 }
 // Excel columns: «الرقم التدريبي» (or «الاسم») and «الرابط»
+/* rename trainees everywhere their name is stored: students/{num} and every section roster they sit in */
+async function renameStudents(ch){   // ch: {num: {name, gender?}}
+  const nums = Object.keys(ch).filter(n => S.students[n]); if (!nums.length) return 0;
+  const ops = [];
+  nums.forEach(n => ops.push([ref("students/" + n), {name: ch[n].name, ...(ch[n].gender ? {gender: ch[n].gender} : {})}, true]));
+  Object.values(S.groups).forEach(g => { if (!(g.memberNums || []).some(n => ch[n])) return;
+    const c = clone(g); delete c.id; c.students = (c.students || []).map(x => ch[x.sid] ? {...x, name: ch[x.sid].name, ...(ch[x.sid].gender ? {gender: ch[x.sid].gender} : {})} : x);
+    ops.push([ref("groups/" + g.id), c, false]); });
+  for (let i = 0; i < ops.length; i += 400) { const bt = writeBatch(db); ops.slice(i, i + 400).forEach(([r, d, m]) => m ? bt.set(r, d, {merge: true}) : bt.set(r, d)); await bt.commit(); }
+  nums.forEach(n => { const st = S.students[n]; logAction("تعديل اسم متدرب", `${st.name} ← ${ch[n].name} · ${n}`); st.name = ch[n].name; if (ch[n].gender) st.gender = ch[n].gender; });
+  return nums.length;
+}
 async function tvtcImport(file){
   let rows; try { const X = await loadXLSX(); const wb = X.read(await file.arrayBuffer()); rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval: ""}); } catch (e) { console.error(e); return toast("تعذّر قراءة الملف"); }
   try { await tvtcLoad(true); } catch (e) { return handleWriteErr(e); }
@@ -5214,6 +5226,21 @@ async function tvtcImport(file){
     if (!num || !tvtcOk(url)) { bad.push(String(r["الاسم"] || r["الرقم التدريبي"] || "?")); continue; }
     try { await tvtcSave(num, url); ok++; } catch (e) { handleWriteErr(e); break; } }
   toast(`انربط ${ok} متدرب`); tvtcPanel(false); if (bad.length) $("#tvOut").insertAdjacentHTML("afterbegin", `<div class="notice">ما انربطوا (${bad.length}): ${esc(bad.slice(0, 30).join("، "))}</div>`);
+  /* optional column with the full official name: offer to update portal names to match the record */
+  const nk = Object.keys(rows[0] || {}).find(k => norm(k).includes(norm("الاسم الكامل")));
+  if (!nk) return;
+  const ch = {}; rows.forEach(r => { const num = String(r["الرقم التدريبي"] || "").trim(), nm = String(r[nk] || "").replace(/\s+/g, " ").trim();
+    if (S.students[num] && nm.split(" ").length >= 2 && nm !== S.students[num].name) ch[num] = {name: nm}; });
+  const list = Object.keys(ch); if (!list.length) return;
+  $("#tvOut").insertAdjacentHTML("afterbegin", `<div class="card" id="tvRn" style="margin:0 0 8px"><h3 style="margin:0 0 4px">تحديث الأسماء حسب السجل التدريبي (${list.length})</h3>
+    <p class="muted" style="margin:0 0 6px">الاسم يتغيّر في ملف المتدرب وفي كل شعبه وكشوفه. الرقم ورمز الدخول ما يتغيّرون. شيل الصح عن أي اسم ما تبيه.</p>
+    <div style="max-height:320px;overflow:auto">${list.map(n => `<label class="row" style="gap:6px;margin:2px 0"><input type="checkbox" data-rn="${esc(n)}" checked style="width:auto"><span class="code">${esc(n)}</span><span class="muted">${esc(S.students[n].name)}</span> ← <b>${esc(ch[n].name)}</b></label>`).join("")}</div>
+    <div class="row" style="margin-top:8px"><button class="btn pri" id="tvRnGo">تحديث الأسماء المحددة</button><button class="btn sm" id="tvRnX">تجاهل</button></div></div>`);
+  $("#tvRnX").onclick = () => $("#tvRn").remove();
+  $("#tvRnGo").onclick = async e => { const pick = {}; document.querySelectorAll("[data-rn]").forEach(c => { if (c.checked) pick[c.dataset.rn] = ch[c.dataset.rn]; });
+    if (!Object.keys(pick).length) return toast("ما حددت أحد");
+    e.target.disabled = true;
+    try { const n = await renameStudents(pick); toast(`تحدّث ${n} اسم`); render(); } catch (x) { handleWriteErr(x); e.target.disabled = false; } };
 }
 function adminStudents(el){ adminStudents0(el); fillMount(el, "st"); }
 function adminStudents0(el){ ensureSec();
@@ -5235,7 +5262,7 @@ function adminStudents0(el){ ensureSec();
     <div class="row"><select id="idSel" class="grow"><option value="all">كل المتدربين (${list.length})</option>${sortedGroups().map(g => `<option value="g:${esc(g.id)}">${esc(g.course)} · ${esc(tName(g.trainerId))} (${(g.memberNums || []).length})</option>`).join("")}</select><button class="btn gold sm" id="idPrint">طباعة البطاقات</button></div>
     <p class="muted">لبطاقة متدرب واحد: زر «الملف» قدام اسمه ثم «طباعة بطاقته».</p></div>
   ${["admin", "academic"].includes(S.adminRole) ? `<div class="card"><h2>📄 السجل التدريبي (المؤسسة العامة)</h2>
-    <p class="muted" style="margin-top:0">رابط سجل كل متدرب في موقع المؤسسة العامة للتدريب التقني والمهني. يطلع له زر «سجلي التدريبي الرسمي» في بوابته. يظهر للمتدرب نفسه والإدارة العامة والشؤون الأكاديمية بس.</p>
+    <p class="muted" style="margin-top:0">رابط سجل كل متدرب في موقع المؤسسة العامة للتدريب التقني والمهني. يطلع له زر «سجلي التدريبي الرسمي» في بوابته. يظهر للمتدرب نفسه والإدارة العامة والشؤون الأكاديمية بس. إذا ملف Excel فيه عمود «الاسم الكامل» يعرض لك تحديث الأسماء حسب السجل.</p>
     <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm gold" id="tvOpen">عرض وتعديل الروابط</button><label class="btn sm" style="cursor:pointer">📥 استيراد Excel<input type="file" id="tvX" accept=".xlsx,.xls,.csv" hidden></label></div>
     <div id="tvOut" style="margin-top:8px"></div></div>` : ""}
   ${["admin", "academic"].includes(S.adminRole) ? `<div class="card"><h2>نواقص المستندات</h2>
@@ -7102,18 +7129,9 @@ function openProfile(num, fromFin){
     if (other && !$("#pfName").dataset.sure) { $("#pfName").dataset.sure = "1"; return toast(`فيه متدرب ثاني بنفس الاسم (${other.num}). اضغط حفظ مرة ثانية للتأكيد`); }
     const renamed = nm !== st.name || gn !== st.gender;
     try {
-      const bt = writeBatch(db);
-      bt.set(ref("studentSecrets/" + num), d, {merge: true});
-      if (renamed) {
-        bt.set(ref("students/" + num), {name: nm, gender: gn}, {merge: true});
-        Object.values(S.groups).filter(g => (g.memberNums || []).includes(num)).forEach(g => {
-          const c = clone(g); delete c.id; c.students = (c.students || []).map(x => x.sid === num ? {...x, name: nm, gender: gn} : x);
-          bt.set(ref("groups/" + g.id), c);
-        });
-      }
-      await bt.commit();
+      await setDoc(ref("studentSecrets/" + num), d, {merge: true});
       S.stProf[num] = {...p, ...d}; if (ph) S.stPhones[num] = ph;
-      if (renamed) { logAction("تعديل اسم متدرب", `${st.name} ← ${nm} · ${num}`); st.name = nm; st.gender = gn; }
+      if (renamed) await renameStudents({[num]: {name: nm, gender: gn}});
       logAction("ملف متدرب", `${nm} · ${num}`); toast("انحفظ الملف"); closeModal(); if (renamed) render();
     }
     catch (e) { handleWriteErr(e); }
