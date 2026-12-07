@@ -7276,23 +7276,23 @@ const bizM = n => Math.round(+n || 0).toLocaleString("en-US") + " ر.س";
 function bizCalc(k){
   const T = new Date(); T.setHours(0, 0, 0, 0);
   const paid = (S.biz.pays || []).filter(p => p.contractId === k.id).reduce((a, p) => a + (+p.amount || 0), 0);
-  const total = +k.total || 0, inst = +k.inst || total, n = inst > 0 ? Math.ceil(total / inst - 1e-9) : 0, first = bizD(k.first);
+  const total = k.cancelled ? Math.min(+k.total || 0, paid) : +k.total || 0, inst = +k.inst || total, n = inst > 0 ? Math.ceil(total / inst - 1e-9) : 0, first = bizD(k.first);
   let dueN = 0;
   if (first && T >= first) dueN = Math.min(n, (T.getFullYear() - first.getFullYear()) * 12 + T.getMonth() - first.getMonth() + (T.getDate() >= first.getDate() ? 1 : 0));
-  const due = Math.min(total, dueN * inst), closed = !!k.closed;
+  const due = Math.min(total, dueN * inst), closed = !!(k.closed || k.cancelled);
   const rem = closed ? 0 : Math.max(0, total - paid), late = closed ? 0 : Math.max(0, due - paid);
   const covered = inst > 0 ? Math.floor(paid / inst + 1e-9) : 0;
   const next = !closed && rem > 0 && first && covered < n ? bizAddM(first, covered) : null;
   const nextAmt = next ? Math.min(inst * (covered + 1), total) - paid : 0;
   const status = closed || rem <= 0 ? "done" : late > 0 ? "late" : "ok";
-  return {paid, total, inst, n, due, rem, late, lateN: inst > 0 ? Math.ceil(late / inst - 1e-9) : 0, next, nextAmt, status, soon: status === "ok" && next && (next - T) / 864e5 <= 7};
+  return {cancelled: !!k.cancelled, paid, total, inst, n, due, rem, late, lateN: inst > 0 ? Math.ceil(late / inst - 1e-9) : 0, next, nextAmt, status, soon: status === "ok" && next && (next - T) / 864e5 <= 7};
 }
 function bizSum(c){
   const ks = (S.biz.contracts || []).filter(k => k.clientId === c.id).map(k => ({k, r: bizCalc(k)}));
   const late = ks.reduce((a, x) => a + x.r.late, 0), rem = ks.reduce((a, x) => a + x.r.rem, 0), paid = ks.reduce((a, x) => a + x.r.paid, 0), active = ks.filter(x => x.r.status !== "done").length;
   return {ks, late, rem, paid, active, sued: ks.some(x => bizSued(x.k) && x.r.status !== "done"), status: !ks.length ? "none" : late > 0 ? "late" : active ? "ok" : "done", soon: ks.some(x => x.r.soon)};
 }
-const BIZ_P = {late: ["متأخر", "a"], ok: ["منتظم", "p"], done: ["مسدد", ""], none: ["بدون عقود", ""], soon: ["يستحق قريباً", "e"]};
+const BIZ_P = {late: ["متأخر", "a"], ok: ["منتظم", "p"], done: ["مسدد", ""], none: ["بدون عقود", ""], soon: ["يستحق قريباً", "e"], cancelled: ["ملغي", ""]};
 function bizTab(el){
   if (S.adminRole !== "admin") { el.innerHTML = `<div class="card empty">هذا القسم للإدارة العامة بس.</div>`; return; }
   bizLoad(); const B = S.biz, F = S._bf = S._bf || {u: "", st: "", q: ""};
@@ -7362,7 +7362,7 @@ function bizClient(id, keep){
     <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm gold" id="bzK">+ عقد</button><button class="btn sm gold" id="bzKs">📷 عقد من صور</button><button class="btn sm" id="bzE">تعديل العميل</button>${c.phone ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(normPhone(c.phone))}?text=${encodeURIComponent(msg)}">تذكير واتساب</a>` : ""}</div>
     ${ks.map(({k, r}) => { const pays = B.pays.filter(p => p.contractId === k.id).sort((a, b) => String(a.date).localeCompare(String(b.date)));
       const pct = r.total ? Math.min(100, Math.round(r.paid / r.total * 100)) : (k.closed ? 100 : 0);
-      const [pl, pc] = r.status === "late" ? [`متأخر ${r.lateN} ${r.lateN === 1 ? "قسط" : "أقساط"}`, "a"] : BIZ_P[r.soon ? "soon" : r.status];
+      const [pl, pc] = r.cancelled ? BIZ_P.cancelled : r.status === "late" ? [`متأخر ${r.lateN} ${r.lateN === 1 ? "قسط" : "أقساط"}`, "a"] : BIZ_P[r.soon ? "soon" : r.status];
       return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><h3 style="margin:0">عقد ${esc(k.no || "—")} <span class="pill ${pc}">${pl}</span>${uNm(bizKU(k)) && unit.includes("+") ? ` <span class="pill">${esc(uNm(bizKU(k)))}</span>` : ""}</h3><span class="muted">${pct}% مسدد</span></div>
         <div style="height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:8px 0"><div style="height:100%;width:${pct}%;background:var(--ok)"></div></div>
         <div class="muted" style="line-height:1.9">إجمالي السداد <b>${r.total ? bizM(r.total) : "—"}</b> · المسدد <b>${bizM(r.paid)}</b> · المتبقي <b>${bizM(r.rem)}</b>${r.late ? ` · المتأخر <b style="color:var(--abs)">${bizM(r.late)}</b>` : ""}<br>
@@ -7370,7 +7370,7 @@ function bizClient(id, keep){
           رأس المال <b>${k.capital ? bizM(k.capital) : "—"}</b> · تاريخ العقد <b>${bizShow(k.date)}</b> · أول قسط <b>${bizShow(k.first)}</b>${k.guarantee ? ` · الضمان <b>${esc(k.guarantee)}</b>` : ""}</div>
         ${k.stage ? `<span class="pill a" style="margin-top:6px">⚖️ ${esc(k.stage)}</span>` : ""}${(k.files || []).length ? `<div class="row" style="gap:4px;flex-wrap:wrap;margin-top:6px">${k.files.map(f => `<button class="btn sm" data-bzfo="${esc(f.id)}">📎 ${esc(f.name)}</button>`).join("")}</div>` : ""}
         ${k.note ? `<div class="notice" style="margin-top:6px">${esc(k.note)}</div>` : ""}
-        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${k.closed ? "" : `<button class="btn sm pri" data-bzp="${esc(k.id)}">+ دفعة</button>`}<button class="btn sm" data-bzk="${esc(k.id)}">تعديل العقد</button><button class="btn sm" data-bzst="${esc(k.id)}">📄 كشف حساب</button>${r.late ? `<button class="btn sm" data-bzdm="${esc(k.id)}">✉️ خطاب مطالبة</button>` : ""}<label class="btn sm" style="cursor:pointer">📎 إرفاق<input type="file" data-bzfa="${esc(k.id)}" accept="image/*,application/pdf" multiple hidden></label><button class="btn sm" data-bzt="${esc(k.id)}">${k.closed ? "إعادة فتح" : "إقفال العقد"}</button></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${k.closed || k.cancelled ? "" : `<button class="btn sm pri" data-bzp="${esc(k.id)}">+ دفعة</button>`}<button class="btn sm" data-bzk="${esc(k.id)}">✏️ تعديل العقد</button><button class="btn sm ${k.cancelled ? "" : "danger"}" data-bzx="${esc(k.id)}">${k.cancelled ? "↩️ إرجاع العقد" : "🚫 إلغاء العقد"}</button><button class="btn sm" data-bzst="${esc(k.id)}">📄 كشف حساب</button>${r.late ? `<button class="btn sm" data-bzdm="${esc(k.id)}">✉️ خطاب مطالبة</button>` : ""}<label class="btn sm" style="cursor:pointer">📎 إرفاق<input type="file" data-bzfa="${esc(k.id)}" accept="image/*,application/pdf" multiple hidden></label><button class="btn sm" data-bzt="${esc(k.id)}">${k.closed ? "إعادة فتح" : "إقفال العقد"}</button></div>
         ${pays.length ? `<div class="tbl" style="margin-top:8px"><table><thead><tr><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th class="nm">ملاحظة</th><th></th></tr></thead><tbody>${pays.map(p => `<tr><td>${bizShow(p.date)}</td><td><b>${p.amount ? bizM(p.amount) : "؟"}</b></td><td>${esc(p.method || "")}</td><td class="nm">${esc(p.note || "")}</td><td><button class="btn sm" data-bzrc="${esc(p.id)}" title="سند قبض">🧾</button><button class="btn sm" data-bzpe="${esc(p.id)}">تعديل</button></td></tr>`).join("")}</tbody></table></div>` : ""}</div>`; }).join("") || `<div class="card empty" style="margin-top:10px">ما فيه عقود لهذا العميل.</div>`}`;
   $("#modal").classList.add("on"); $("#modalBox").scrollTop = scroll;
   $("#bzx").onclick = () => { S._bizOpen = null; closeModal(); render(); };
@@ -7386,6 +7386,9 @@ function bizClient(id, keep){
   document.querySelectorAll("[data-bzp]").forEach(b => b.onclick = () => bizPayForm(b.dataset.bzp, null));
   document.querySelectorAll("[data-bzk]").forEach(b => b.onclick = () => bizContractForm(id, B.contracts.find(k => k.id === b.dataset.bzk)));
   document.querySelectorAll("[data-bzpe]").forEach(b => b.onclick = () => { const p = B.pays.find(x => x.id === b.dataset.bzpe); if (p) bizPayForm(p.contractId, p); });
+  document.querySelectorAll("[data-bzx]").forEach(b => b.onclick = async () => { const k = B.contracts.find(x => x.id === b.dataset.bzx); if (!k) return;
+    if (!k.cancelled && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟ اضغط مرة ثانية"; return; } b.disabled = true;
+    try { await setDoc(ref("biz_contracts/" + k.id), k.cancelled ? {cancelled: false, cancelledAt: null} : {cancelled: true, cancelledAt: new Date().toISOString()}, {merge: true}); toast(k.cancelled ? "رجع العقد" : "انلغى العقد"); } catch (e) { handleWriteErr(e); b.disabled = false; } });
   document.querySelectorAll("[data-bzt]").forEach(b => b.onclick = async () => { const k = B.contracts.find(x => x.id === b.dataset.bzt); if (!k) return; b.disabled = true;
     try { await setDoc(ref("biz_contracts/" + k.id), {closed: !k.closed}, {merge: true}); toast(k.closed ? "انفتح العقد" : "انقفل العقد"); } catch (e) { handleWriteErr(e); b.disabled = false; } });
 }
@@ -7430,7 +7433,9 @@ function bizContractForm(clientId, k){
   const save = async () => { const d = {clientId, unitId: bzv("bkU"), no: bzv("bkN"), date: bzv("bkD"), capital: bzn("bkC"), total: bzn("bkT"), inst: bzn("bkI"), first: bzv("bkF"), guarantee: bzv("bkG"), stage: bzv("bkS"), note: bzv("bkM").slice(0, 1000)};
     if (k) await setDoc(ref("biz_contracts/" + k.id), d, {merge: true}); else await addDoc(collection(db, "biz_contracts"), {...d, closed: false, createdAt: new Date().toISOString()}); };
   save.check = () => !(bzn("bkT") > 0) ? "اكتب إجمالي السداد" : !bzv("bkF") ? "حدد تاريخ أول قسط" : bzn("bkI") !== null && !(bzn("bkI") > 0) ? "القسط لازم يكون رقم" : "";
-  bizForm(k ? "تعديل العقد" : "عقد جديد", body, bzBack(clientId), save, k && !B.pays.some(p => p.contractId === k.id) ? () => deleteDoc(ref("biz_contracts/" + k.id)) : null);
+  const kp = k ? B.pays.filter(p => p.contractId === k.id) : [];
+  bizForm(k ? "تعديل العقد" : "عقد جديد", body + (kp.length ? `<p class="muted" style="font-size:13px;margin:6px 0 0">«حذف» يمسح العقد ودفعاته (${kp.length}) نهائياً. إذا تبي تحتفظ بالسجل استخدم «🚫 إلغاء العقد» بدال الحذف.</p>` : ""), bzBack(clientId), save,
+    k ? async () => { const bt = writeBatch(db); kp.forEach(p => bt.delete(ref("biz_pays/" + p.id))); bt.delete(ref("biz_contracts/" + k.id)); await bt.commit(); } : null);
 }
 function bizPayForm(contractId, p){
   const B = S.biz, k = B.contracts.find(x => x.id === contractId), r = k ? bizCalc(k) : null;
@@ -7619,7 +7624,7 @@ function bizSummary(){
   const months = [0, 1, 2, 3, 4, 5].map(i => bizIso(bizAddM(new Date(T.getFullYear(), T.getMonth(), 1), i)).slice(0, 7));
   B.contracts.forEach(k => { const c = B.clients.find(x => x.id === k.clientId); if (!c) return; const r = bizCalc(k), p = bizProfit(k, r), uid = bizKU(k), u = by[uid] = by[uid] || {n: 0, cap: 0, tot: 0, paid: 0, rem: 0, late: 0, exp: 0, got: 0};
     if (r.status !== "done") u.n++; u.cap += +k.capital || 0; u.tot += r.total; u.paid += r.paid; u.rem += r.rem; u.late += r.late; u.exp += p.exp; u.got += p.got;
-    if (!k.closed) bizSched(k).forEach(x => { if (x.st === "paid") return; const m = bizIso(x.d).slice(0, 7), mm = m < months[0] ? months[0] : m; if (months.includes(mm)) M[mm] = (M[mm] || 0) + (x.amt - x.cov); }); });
+    if (!k.closed && !k.cancelled) bizSched(k).forEach(x => { if (x.st === "paid") return; const m = bizIso(x.d).slice(0, 7), mm = m < months[0] ? months[0] : m; if (months.includes(mm)) M[mm] = (M[mm] || 0) + (x.amt - x.cov); }); });
   const U = Object.entries(by), mx = Math.max(1, ...months.map(m => M[m] || 0)), sum = k => U.reduce((a, [, x]) => a + x[k], 0);
   // capital still out with clients = principal share of what is left on open contracts
   let out = 0; B.contracts.forEach(k => { if (!B.clients.some(c => c.id === k.clientId)) return; const r = bizCalc(k); if (r.status === "done" || !(r.total > 0) || !(+k.capital > 0)) return; out += +k.capital * r.rem / r.total; });
