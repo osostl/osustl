@@ -4334,9 +4334,19 @@ const gpSum = p => p && GPARTS.every(([k]) => typeof p[k] === "number") ? Math.r
 function gpImportBar(g){
   watchExams(g.id);
   const L = ((S.exams || {})[g.id] || []).filter(e => e.status !== "draft");
+  const gd = S.grades[g.id] || {}, oldN = (g.students || []).filter(s => typeof (gd.marks || {})[s.id] === "number" && !(gd.parts || {})[s.id]).length;
   return `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0 0 8px;padding:8px;border:1px dashed var(--line);border-radius:10px">
     <label class="f grow" style="margin:0">📥 جلب «${GPARTS[0][1]}» من اختبار البوابة<select id="gpEx">${L.length ? L.map(e => `<option value="${esc(e.id)}">${esc(e.title || "اختبار")} · من ${exTotal(e)}</option>`).join("") : `<option value="">ما فيه اختبارات منشورة في هذي الشعبة</option>`}</select></label>
-    <button class="btn sm gold" id="gpGo" ${L.length ? "" : "disabled"}>جلب وتحويل لـ ${GPARTS[0][2]}</button></div>`;
+    <button class="btn sm gold" id="gpGo" ${L.length ? "" : "disabled"}>جلب وتحويل لـ ${GPARTS[0][2]}</button>
+    ${oldN ? `<button class="btn sm" id="gpOld" title="الدرجات المكتوب جنبها «قبل التقسيم»">↪️ نقل الدرجات القديمة (${oldN}) لخانة الشهري</button>` : ""}</div>`;
+}
+/* marks typed before the split were the monthly exam: move them into the mid column (out of 20; a mark above 20 is taken as out of 100) */
+function gpMoveOld(g){
+  const gd = S.grades[g.id] || {}, mx = GPARTS[0][2]; let n = 0, scaled = 0;
+  (g.students || []).forEach(s => { const m = (gd.marks || {})[s.id]; if (typeof m !== "number" || (gd.parts || {})[s.id]) return;
+    const inp = document.querySelector(`[data-gp="${CSS.escape(s.id)}"][data-gk="${GPARTS[0][0]}"]`); if (!inp || inp.value.trim() !== "") return;
+    const v = m > mx ? (scaled++, Math.round(m / 100 * mx * 2) / 2) : m; inp.value = v; inp.dispatchEvent(new Event("input")); n++; });
+  toast(`انتقلت ${n} درجة لخانة الشهري${scaled ? ` (${scaled} كانت أكبر من ${mx} فاعتبرتها من 100 وحوّلتها)` : ""}. راجعها واضغط حفظ`);
 }
 async function gpImport(g){
   const e = ((S.exams || {})[g.id] || []).find(x => x.id === $("#gpEx").value); if (!e) return;
@@ -4350,6 +4360,7 @@ async function gpImport(g){
     if (es.length && !s.graded) ungraded++;
     const sc = s.graded ? +s.score || 0 : exAuto(e, key, s.ans) + es.reduce((a, q) => a + (Number((s.es || {})[q.id]) || 0), 0);
     inp.value = Math.min(mx, Math.round(sc / total * mx * 2) / 2); inp.dispatchEvent(new Event("input")); n++; });
+  if (!sn.docs.length) return toast("هذا الاختبار ما فيه ولا تسليم في البوابة. إذا الشهري انرصد قبل بالطريقة القديمة استخدم «نقل الدرجات القديمة»");
   toast(`تعبّت ${n} خانة${none ? ` · ${none} ما دخلوا الاختبار` : ""}${ungraded ? ` · ${ungraded} أسئلتهم المقالية ما تصححت` : ""}. راجعها واضغط حفظ`);
 }
 function readMarks(g){
@@ -4388,6 +4399,7 @@ function bindGrades(g, who){
     if (!keys.length) return {err: "ارصد جزء واحد على الأقل (مثل الاختبار الشهري) لكل الطلاب"};
     for (const k of keys) { const miss = st.filter(s => !has(s, k)).length; if (miss) return {err: `«${GPARTS.find(x => x[0] === k)[1]}» ناقص عند ${miss} طالب`}; }
     return {keys}; };
+  if ($("#gpOld")) $("#gpOld").onclick = () => gpMoveOld(g);
   if ($("#gpGo")) $("#gpGo").onclick = async e => { e.target.disabled = true; try { await gpImport(g); } catch (x) { console.error(x); toast("تعذّر جلب نتائج الاختبار"); } finally { e.target.disabled = false; } };
   document.querySelectorAll("[data-gp]").forEach(inp => inp.oninput = () => { const tr = inp.closest("tr"), p = {};
     tr.querySelectorAll("[data-gp]").forEach(x => { if (x.value.trim() !== "" && !isNaN(+x.value)) p[x.dataset.gk] = +x.value; });
