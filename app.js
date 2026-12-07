@@ -4420,6 +4420,8 @@ function bindGrades(g, who){
   if ($("#gApprove")) $("#gApprove").onclick = async () => {
     const d = base("approved"); if (!d) return;
     const rd = ready(d); if (rd.err) return toast(rd.err);
+    const oldN = (g.students || []).filter(s => typeof d.marks[s.id] === "number" && !(d.parts || {})[s.id]).length, btn = $("#gApprove");
+    if (oldN && !btn.dataset.old) { btn.dataset.old = "1"; btn.textContent = "اعتماد الدرجات القديمة كمجموع؟ اضغط مرة ثانية"; return toast(`فيه ${oldN} درجة «قبل التقسيم» بتنعتمد كمجموع من 100 ويطلع جنبها ناجح/راسب. إذا كانت درجة الشهري انقلها لخانة الشهري أول`); }
     if (!allFilled(d)) { d.status = "partial"; d.pubParts = rd.keys; }
     const missing = (g.students || []).filter(s => !s.sid);
     if (missing.length) return toast(`فيه ${missing.length} طالب بدون رقم أكاديمي، اربطهم أول من تبويب الطلاب`);
