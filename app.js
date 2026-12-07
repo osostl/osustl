@@ -3852,7 +3852,7 @@ function renderStudent(app){
           ${c.g.meetLink || MEET() ? `<div style="margin-top:10px"><button class="btn sm ${c.live ? "gold" : ""}" data-join="${esc(c.g.id)}">${c.live ? "الآن · " : ""}دخول المحاضرة${MEET() ? "" : " " + meetLabel(c.g.meetLink)}</button>${c.live ? ` <span class="muted">${fmtTime(c.live.from)} – ${fmtTime(c.live.to)}</span>` : ""}</div>` : ""}
         </div>
         <div style="text-align:center;min-width:92px">
-          ${c.r ? `<div style="font-size:26px;font-weight:700;color:var(--green)">${c.r.mark}</div><span class="pill ${c.r.mark >= PASS ? "p" : "a"}">${letter(c.r.mark)}</span>` : `<span class="pill">لم تُعتمد بعد</span>`}
+          ${c.r ? `<div style="font-size:26px;font-weight:700;color:var(--green)">${c.r.mark}</div><span class="pill ${c.r.mark >= PASS ? "p" : "a"}">${letter(c.r.mark)}</span>${c.r.parts ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.7;text-align:start">${GPARTS.map(([k, l, m]) => `${l}: <b>${c.r.parts[k] ?? "—"}</b>/${m}`).join("<br>")}</div>` : ""}` : `<span class="pill">لم تُعتمد بعد</span>`}
         </div>
       </div>`).join("") || `<div class="empty">ما فيه مقررات مسجلة لك بعد.</div>`}</div>
   </div>
@@ -4297,18 +4297,20 @@ function gradesEditor(g, who){
   const marks = gd.marks || {};
   const editable = who === "admin" ? status !== "approved" : ["none", "draft", "returned"].includes(status);
   const st = g.students || [];
-  const filled = st.filter(s => typeof marks[s.id] === "number").length;
+  const filled = st.filter(s => typeof marks[s.id] === "number").length, parts = gd.parts || {};
+  const pv = (sid, k) => { const v = (parts[sid] || {})[k]; return typeof v === "number" ? v : ""; };
   return `<div class="card" id="gradesBox">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">الدرجات · ${esc(g.course)}</h2><span class="pill ${GSTAT_PILL[status]}">${GSTAT[status]}</span></div>
     ${who === "admin" ? `<p class="muted" style="margin:6px 0 0">${esc(tName(g.trainerId))}</p>` : ""}
     ${status === "returned" && gd.note ? `<div class="notice" style="margin-top:10px"><b>ملاحظة الشؤون الأكاديمية:</b> ${esc(gd.note)}</div>` : ""}
     ${who === "trainer" && status === "submitted" ? `<div class="notice" style="margin-top:10px">رفعت الدرجات، وهي الحين عند الشؤون الأكاديمية للاعتماد. ما تقدر تعدّلها إلا إذا رجعوها لك.</div>` : ""}
     ${status === "approved" ? `<div class="notice" style="margin-top:10px">الدرجات معتمدة وتظهر للطلاب في بوابتهم.</div>` : ""}
-    <p class="muted">الدرجة من 100، والنجاح من ${PASS}. مرصود ${filled} من ${st.length}.</p>
+    <p class="muted">الدرجة من 100 = ${GPARTS.map(([, l, m]) => `${l} ${m}`).join(" + ")}، والنجاح من ${PASS}. المجموع يطلع بعد ما ترصد النهائي. مكتمل ${filled} من ${st.length}.</p>
     ${g.labCode ? `<p class="muted" style="margin:0 0 6px">عمود «المختبر» = متوسط درجات تمارين ${esc(g.labCode)} الآلية في مختبر الأمن السيبراني (للمرجعية، وأنت تحدد وزنها في الدرجة).</p>` : ""}
-    <div class="tbl"><table><thead><tr><th>م</th><th class="nm">الاسم</th><th>الرقم</th>${g.labCode ? "<th>المختبر</th>" : ""}<th>الدرجة</th><th>التقدير</th></tr></thead><tbody>
-    ${st.map((s,i) => { const m = marks[s.id]; return `<tr><td>${i+1}</td><td class="nm">${esc(s.name)}</td><td>${esc(s.sid || "—")}</td>${g.labCode ? `<td data-lab="${esc(s.sid || "")}" class="muted">…</td>` : ""}
-      <td>${editable ? `<input type="number" min="0" max="100" step="0.5" data-mark="${esc(s.id)}" value="${typeof m === "number" ? m : ""}" style="width:84px;padding:6px">` : (typeof m === "number" ? `<b>${m}</b>` : "—")}</td>
+    <div class="tbl"><table><thead><tr><th>م</th><th class="nm">الاسم</th><th>الرقم</th>${g.labCode ? "<th>المختبر</th>" : ""}${GPARTS.map(([, l, m]) => `<th>${l}<br><span class="muted" style="font-weight:400">من ${m}</span></th>`).join("")}<th>المجموع<br><span class="muted" style="font-weight:400">من 100</span></th><th>التقدير</th></tr></thead><tbody>
+    ${st.map((s,i) => { const m = marks[s.id], old = typeof m === "number" && !parts[s.id]; return `<tr data-gr="${esc(s.id)}"><td>${i+1}</td><td class="nm">${esc(s.name)}</td><td>${esc(s.sid || "—")}</td>${g.labCode ? `<td data-lab="${esc(s.sid || "")}" class="muted">…</td>` : ""}
+      ${GPARTS.map(([k, , mx]) => `<td>${editable ? `<input type="number" min="0" max="${mx}" step="0.5" data-gp="${esc(s.id)}" data-gk="${k}" value="${pv(s.id, k)}" style="width:70px;padding:6px">` : (pv(s.id, k) === "" ? "—" : pv(s.id, k))}</td>`).join("")}
+      <td data-gt>${typeof m === "number" ? `<b>${m}</b>${old ? ` <span class="muted" style="font-size:11px">(قبل التقسيم)</span>` : ""}` : `<span class="muted">${pv(s.id, "fin") === "" ? "بعد النهائي" : "—"}</span>`}</td>
       <td>${typeof m === "number" ? `<span class="pill ${m >= PASS ? "p" : "a"}">${letter(m)}</span>` : ""}</td></tr>`; }).join("")}
     </tbody></table></div>
     <div class="row" style="margin-top:12px">${gradeButtons(who, status)}</div>
@@ -4323,14 +4325,20 @@ function gradeButtons(who, status){
   if (status === "approved") return `<button class="btn danger" id="gUnapprove">إلغاء الاعتماد وإخفاؤها عن الطلاب</button>`;
   return `<button class="btn" id="gSave">حفظ</button><button class="btn pri" id="gApprove">اعتماد ونشر للطلاب</button>${status === "submitted" ? `<button class="btn danger" id="gReturn">إرجاع للمدرب</button>` : ""}`;
 }
+/* the mark out of 100 is the sum of its parts; it exists only once the final exam is entered */
+const GPARTS = [["mid", "الاختبار الشهري", 20], ["part", "الحضور والمشاركة", 20], ["fin", "النهائي", 60]];
+const gpSum = p => p && GPARTS.every(([k]) => typeof p[k] === "number") ? Math.round(GPARTS.reduce((a, [k]) => a + p[k], 0) * 2) / 2 : null;
 function readMarks(g){
-  const marks = {}; let bad = false;
-  document.querySelectorAll("[data-mark]").forEach(inp => {
-    const v = inp.value.trim(); if (v === "") return;
-    const n = Number(v);
-    if (isNaN(n) || n < 0 || n > 100) { bad = true; inp.style.borderColor = "var(--abs)"; } else marks[inp.dataset.mark] = n;
+  const old = (S.grades[g.id] || {}).marks || {}, parts = {}; let bad = false;
+  document.querySelectorAll("[data-gp]").forEach(inp => {
+    inp.style.borderColor = ""; const v = inp.value.trim(); if (v === "") return;
+    const n = Number(v), mx = (GPARTS.find(([k]) => k === inp.dataset.gk) || [])[2];
+    if (isNaN(n) || n < 0 || n > mx) { bad = true; inp.style.borderColor = "var(--abs)"; } else (parts[inp.dataset.gp] = parts[inp.dataset.gp] || {})[inp.dataset.gk] = n;
   });
-  return bad ? null : marks;
+  if (bad) return null;
+  const marks = {};
+  (g.students || []).forEach(s => { const t = gpSum(parts[s.id]); if (t !== null) marks[s.id] = t; else if (!parts[s.id] && typeof old[s.id] === "number") marks[s.id] = old[s.id]; });
+  return {marks, parts};
 }
 // lab grades (labGrades, written by the lab service): average per trainee for this course's lab code
 async function labGradesFill(g){
@@ -4344,16 +4352,20 @@ function bindGrades(g, who){
   labGradesFill(g);
   const gd = () => S.grades[g.id] || {};
   const base = status => {
-    const marks = readMarks(g); if (!marks) { toast("فيه درجة غير صحيحة، لازم تكون بين 0 و100"); return null; }
-    return {groupId: g.id, trainerId: g.trainerId || "", course: g.course, status, marks, memberNums: g.memberNums || [], note: gd().note || "", updatedAt: new Date().toISOString()};
+    const rm = readMarks(g); if (!rm) { toast(`فيه درجة أكبر من حدها (${GPARTS.map(([, l, m]) => l + " " + m).join("، ")})`); return null; }
+    return {groupId: g.id, trainerId: g.trainerId || "", course: g.course, status, marks: rm.marks, parts: rm.parts, memberNums: g.memberNums || [], note: gd().note || "", updatedAt: new Date().toISOString()};
   };
   const put = async d => { S.grades[g.id] = d; try { await setDoc(ref("grades/" + g.id), d); logAction("الدرجات: " + GSTAT[d.status], g.course); return true; } catch (e) { handleWriteErr(e); return false; } };
   const allFilled = d => (g.students || []).every(s => typeof d.marks[s.id] === "number");
-  document.querySelectorAll("[data-mark]").forEach(inp => inp.oninput = () => { const v = Number(inp.value); const td = inp.closest("tr").lastElementChild; td.innerHTML = inp.value === "" || isNaN(v) ? "" : `<span class="pill ${v >= PASS ? "p" : "a"}">${letter(v)}</span>`; });
+  document.querySelectorAll("[data-gp]").forEach(inp => inp.oninput = () => { const tr = inp.closest("tr"), p = {};
+    tr.querySelectorAll("[data-gp]").forEach(x => { if (x.value.trim() !== "" && !isNaN(+x.value)) p[x.dataset.gk] = +x.value; });
+    const t = gpSum(p), over = GPARTS.some(([k, , mx]) => p[k] > mx); inp.style.borderColor = over ? "var(--abs)" : "";
+    tr.querySelector("[data-gt]").innerHTML = t === null || over ? `<span class="muted">${p.fin === undefined ? "بعد النهائي" : "—"}</span>` : `<b>${t}</b>`;
+    tr.lastElementChild.innerHTML = t === null || over ? "" : `<span class="pill ${t >= PASS ? "p" : "a"}">${letter(t)}</span>`; });
   if ($("#gSave")) $("#gSave").onclick = async () => { const d = base(who === "trainer" ? "draft" : (gd().status && gd().status !== "none" ? gd().status : "draft")); if (d && await put(d)) { toast("انحفظت الدرجات"); render(); } };
   if ($("#gSubmit")) $("#gSubmit").onclick = async () => {
     const d = base("submitted"); if (!d) return;
-    if (!allFilled(d)) return toast("ارصد درجات كل الطلاب قبل الرفع");
+    if (!allFilled(d)) return toast("ارصد الأجزاء الثلاثة (والنهائي) لكل الطلاب قبل الرفع");
     d.submittedAt = new Date().toISOString();
     if (await put(d)) { notify("gradesub", g.id); toast("ارتفعت الدرجات للشؤون الأكاديمية"); render(); }
   };
@@ -4369,7 +4381,7 @@ function bindGrades(g, who){
     d.approvedAt = new Date().toISOString(); d.approvedBy = S.adminRole; d.note = "";
     const b = writeBatch(db);
     b.set(ref("grades/" + g.id), d);
-    (g.students || []).forEach(s => b.set(ref(`results/${s.sid}_${g.id}`), {num: s.sid, groupId: g.id, course: g.course, trainer: tName(g.trainerId), mark: d.marks[s.id], approvedAt: d.approvedAt}));
+    (g.students || []).forEach(s => b.set(ref(`results/${s.sid}_${g.id}`), {num: s.sid, groupId: g.id, course: g.course, trainer: tName(g.trainerId), mark: d.marks[s.id], ...(d.parts && d.parts[s.id] ? {parts: d.parts[s.id]} : {}), approvedAt: d.approvedAt}));
     try { await b.commit(); S.grades[g.id] = d; notify("grade", g.id); logAction("اعتماد الدرجات ونشرها", g.course); toast("اعتُمدت الدرجات وظهرت للطلاب"); render(); } catch (e) { handleWriteErr(e); }
   };
   if ($("#gUnapprove")) $("#gUnapprove").onclick = async () => {
