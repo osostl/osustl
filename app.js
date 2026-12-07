@@ -17,8 +17,8 @@ const MAILONLY = () => MAIL_STAFF.includes(S.adminRole);
 const SEES_FIN = () => S.adminRole === "finance" || S.adminRole === "admin";
 const STATUS = {p: "حاضر", l: "متأخر", a: "غائب", e: "مستأذن"};
 const GENDER = {m: "طالب", f: "طالبة"};
-const GSTAT = {none: "لم تُرصد", draft: "مسودة عند المدرب", submitted: "بانتظار الاعتماد", returned: "معادة للمدرب", approved: "معتمدة ومنشورة"};
-const GSTAT_PILL = {none: "", draft: "", submitted: "l", returned: "a", approved: "p"};
+const GSTAT = {none: "لم تُرصد", draft: "مسودة عند المدرب", submitted: "بانتظار الاعتماد", returned: "معادة للمدرب", approved: "معتمدة ومنشورة", partial: "منشورة جزئياً"};
+const GSTAT_PILL = {none: "", draft: "", submitted: "l", returned: "a", approved: "p", partial: "p"};
 const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس"];
 const TZ = "Asia/Riyadh";
 const PASS = 60;
@@ -3824,7 +3824,7 @@ function renderStudent(app){
   });
   const rated = cards.filter(c => c.rate !== null);
   const avgAtt = rated.length ? Math.round(rated.reduce((a,c) => a + c.rate, 0) / rated.length) : null;
-  const approved = cards.filter(c => c.r);
+  const approved = cards.filter(c => c.r && typeof c.r.mark === "number");
   const avgMark = approved.length ? (approved.reduce((a,c) => a + c.r.mark, 0) / approved.length).toFixed(1) : null;
   const rows = []; gs.forEach(g => sessionsFor(g, st.gender, st.shift).forEach(s => rows.push({course: g.course, trainer: tName(g.trainerId), s})));
   if (S.myTvtc === undefined && S.myNum) { S.myTvtc = ""; getDoc(ref("tvtcRec/" + S.myNum)).then(d => { const u = d.exists() ? d.data().url : ""; if (u && tvtcOk(u)) { S.myTvtc = u; if ((S.sTab || "home") === "home" && !busyEditing()) render(); } }).catch(() => {}); }
@@ -3852,7 +3852,7 @@ function renderStudent(app){
           ${c.g.meetLink || MEET() ? `<div style="margin-top:10px"><button class="btn sm ${c.live ? "gold" : ""}" data-join="${esc(c.g.id)}">${c.live ? "الآن · " : ""}دخول المحاضرة${MEET() ? "" : " " + meetLabel(c.g.meetLink)}</button>${c.live ? ` <span class="muted">${fmtTime(c.live.from)} – ${fmtTime(c.live.to)}</span>` : ""}</div>` : ""}
         </div>
         <div style="text-align:center;min-width:92px">
-          ${c.r ? `<div style="font-size:26px;font-weight:700;color:var(--green)">${c.r.mark}</div><span class="pill ${c.r.mark >= PASS ? "p" : "a"}">${letter(c.r.mark)}</span>${c.r.parts ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.7;text-align:start">${GPARTS.map(([k, l, m]) => `${l}: <b>${c.r.parts[k] ?? "—"}</b>/${m}`).join("<br>")}</div>` : ""}` : `<span class="pill">لم تُعتمد بعد</span>`}
+          ${c.r ? `${typeof c.r.mark === "number" ? `<div style="font-size:26px;font-weight:700;color:var(--green)">${c.r.mark}</div><span class="pill ${c.r.mark >= PASS ? "p" : "a"}">${letter(c.r.mark)}</span>` : `<span class="pill">المجموع بعد النهائي</span>`}${c.r.parts ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.7;text-align:start">${GPARTS.map(([k, l, m]) => `${l}: <b>${c.r.parts[k] ?? "—"}</b>/${m}`).join("<br>")}</div>` : ""}` : `<span class="pill">لم تُعتمد بعد</span>`}
         </div>
       </div>`).join("") || `<div class="empty">ما فيه مقررات مسجلة لك بعد.</div>`}</div>
   </div>
@@ -4295,7 +4295,7 @@ function gradesEditor(g, who){
   const gd = S.grades[g.id] || {};
   const status = gd.status || "none";
   const marks = gd.marks || {};
-  const editable = who === "admin" ? status !== "approved" : ["none", "draft", "returned"].includes(status);
+  const editable = who === "admin" ? status !== "approved" : ["none", "draft", "returned", "partial"].includes(status);
   const st = g.students || [];
   const filled = st.filter(s => typeof marks[s.id] === "number").length, parts = gd.parts || {};
   const pv = (sid, k) => { const v = (parts[sid] || {})[k]; return typeof v === "number" ? v : ""; };
@@ -4305,8 +4305,10 @@ function gradesEditor(g, who){
     ${status === "returned" && gd.note ? `<div class="notice" style="margin-top:10px"><b>ملاحظة الشؤون الأكاديمية:</b> ${esc(gd.note)}</div>` : ""}
     ${who === "trainer" && status === "submitted" ? `<div class="notice" style="margin-top:10px">رفعت الدرجات، وهي الحين عند الشؤون الأكاديمية للاعتماد. ما تقدر تعدّلها إلا إذا رجعوها لك.</div>` : ""}
     ${status === "approved" ? `<div class="notice" style="margin-top:10px">الدرجات معتمدة وتظهر للطلاب في بوابتهم.</div>` : ""}
+    ${status === "partial" ? `<div class="notice" style="margin-top:10px">منشور للطلاب: <b>${GPARTS.filter(([k]) => (gd.pubParts || []).includes(k)).map(([, l]) => l).join("، ") || "—"}</b>. ${who === "trainer" ? "رصد الجزء الجاي وارفعه، ويتحدث عندهم بعد ما تعتمده الشؤون الأكاديمية." : "لما يرفع المدرب الجزء الجاي اعتمده، ويطلع المجموع بعد النهائي."}</div>` : ""}
     <p class="muted">الدرجة من 100 = ${GPARTS.map(([, l, m]) => `${l} ${m}`).join(" + ")}، والنجاح من ${PASS}. المجموع يطلع بعد ما ترصد النهائي. مكتمل ${filled} من ${st.length}.</p>
     ${g.labCode ? `<p class="muted" style="margin:0 0 6px">عمود «المختبر» = متوسط درجات تمارين ${esc(g.labCode)} الآلية في مختبر الأمن السيبراني (للمرجعية، وأنت تحدد وزنها في الدرجة).</p>` : ""}
+    ${editable ? gpImportBar(g) : ""}
     <div class="tbl"><table><thead><tr><th>م</th><th class="nm">الاسم</th><th>الرقم</th>${g.labCode ? "<th>المختبر</th>" : ""}${GPARTS.map(([, l, m]) => `<th>${l}<br><span class="muted" style="font-weight:400">من ${m}</span></th>`).join("")}<th>المجموع<br><span class="muted" style="font-weight:400">من 100</span></th><th>التقدير</th></tr></thead><tbody>
     ${st.map((s,i) => { const m = marks[s.id], old = typeof m === "number" && !parts[s.id]; return `<tr data-gr="${esc(s.id)}"><td>${i+1}</td><td class="nm">${esc(s.name)}</td><td>${esc(s.sid || "—")}</td>${g.labCode ? `<td data-lab="${esc(s.sid || "")}" class="muted">…</td>` : ""}
       ${GPARTS.map(([k, , mx]) => `<td>${editable ? `<input type="number" min="0" max="${mx}" step="0.5" data-gp="${esc(s.id)}" data-gk="${k}" value="${pv(s.id, k)}" style="width:70px;padding:6px">` : (pv(s.id, k) === "" ? "—" : pv(s.id, k))}</td>`).join("")}
@@ -4319,15 +4321,37 @@ function gradesEditor(g, who){
 }
 function gradeButtons(who, status){
   if (who === "trainer") {
-    if (!["none", "draft", "returned"].includes(status)) return "";
+    if (!["none", "draft", "returned", "partial"].includes(status)) return "";
     return `<button class="btn" id="gSave">حفظ كمسودة</button><button class="btn pri" id="gSubmit">رفع للشؤون الأكاديمية</button>`;
   }
   if (status === "approved") return `<button class="btn danger" id="gUnapprove">إلغاء الاعتماد وإخفاؤها عن الطلاب</button>`;
-  return `<button class="btn" id="gSave">حفظ</button><button class="btn pri" id="gApprove">اعتماد ونشر للطلاب</button>${status === "submitted" ? `<button class="btn danger" id="gReturn">إرجاع للمدرب</button>` : ""}`;
+  return `<button class="btn" id="gSave">حفظ</button><button class="btn pri" id="gApprove">اعتماد ونشر للطلاب</button>${status === "submitted" ? `<button class="btn danger" id="gReturn">إرجاع للمدرب</button>` : ""}${status === "partial" ? `<button class="btn danger" id="gUnapprove">إلغاء النشر وإخفاؤها عن الطلاب</button>` : ""}`;
 }
 /* the mark out of 100 is the sum of its parts; it exists only once the final exam is entered */
 const GPARTS = [["mid", "الاختبار الشهري", 20], ["part", "الحضور والمشاركة", 20], ["fin", "النهائي", 60]];
 const gpSum = p => p && GPARTS.every(([k]) => typeof p[k] === "number") ? Math.round(GPARTS.reduce((a, [k]) => a + p[k], 0) * 2) / 2 : null;
+/* «جلب الشهري»: the portal exam's score of each student, scaled to the monthly part (out of 20), typed into the mid column for review */
+function gpImportBar(g){
+  watchExams(g.id);
+  const L = ((S.exams || {})[g.id] || []).filter(e => e.status !== "draft");
+  return `<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0 0 8px;padding:8px;border:1px dashed var(--line);border-radius:10px">
+    <label class="f grow" style="margin:0">📥 جلب «${GPARTS[0][1]}» من اختبار البوابة<select id="gpEx">${L.length ? L.map(e => `<option value="${esc(e.id)}">${esc(e.title || "اختبار")} · من ${exTotal(e)}</option>`).join("") : `<option value="">ما فيه اختبارات منشورة في هذي الشعبة</option>`}</select></label>
+    <button class="btn sm gold" id="gpGo" ${L.length ? "" : "disabled"}>جلب وتحويل لـ ${GPARTS[0][2]}</button></div>`;
+}
+async function gpImport(g){
+  const e = ((S.exams || {})[g.id] || []).find(x => x.id === $("#gpEx").value); if (!e) return;
+  const total = exTotal(e); if (!(total > 0)) return toast("مجموع درجات الاختبار صفر");
+  const mx = GPARTS[0][2], es = (e.qs || []).filter(q => q.t === "es");
+  const [k, sn] = await Promise.all([getDoc(ref("examKeys/" + e.id)), getDocs(S.role === "trainer" ? query(collection(db, "examSubs"), where("eid", "==", e.id), where("tid", "==", S.me)) : query(collection(db, "examSubs"), where("eid", "==", e.id)))]);
+  const key = k.exists() ? k.data().ans || {} : {}, by = {}; sn.docs.forEach(d => { const s = d.data(); by[s.num] = s; });
+  let n = 0, ungraded = 0, none = 0;
+  (g.students || []).forEach(st => { const s = by[st.sid], inp = document.querySelector(`[data-gp="${CSS.escape(st.id)}"][data-gk="${GPARTS[0][0]}"]`); if (!inp) return;
+    if (!s) { none++; return; }
+    if (es.length && !s.graded) ungraded++;
+    const sc = s.graded ? +s.score || 0 : exAuto(e, key, s.ans) + es.reduce((a, q) => a + (Number((s.es || {})[q.id]) || 0), 0);
+    inp.value = Math.min(mx, Math.round(sc / total * mx * 2) / 2); inp.dispatchEvent(new Event("input")); n++; });
+  toast(`تعبّت ${n} خانة${none ? ` · ${none} ما دخلوا الاختبار` : ""}${ungraded ? ` · ${ungraded} أسئلتهم المقالية ما تصححت` : ""}. راجعها واضغط حفظ`);
+}
 function readMarks(g){
   const old = (S.grades[g.id] || {}).marks || {}, parts = {}; let bad = false;
   document.querySelectorAll("[data-gp]").forEach(inp => {
@@ -4357,6 +4381,14 @@ function bindGrades(g, who){
   };
   const put = async d => { S.grades[g.id] = d; try { await setDoc(ref("grades/" + g.id), d); logAction("الدرجات: " + GSTAT[d.status], g.course); return true; } catch (e) { handleWriteErr(e); return false; } };
   const allFilled = d => (g.students || []).every(s => typeof d.marks[s.id] === "number");
+  /* parts can go out one at a time: every part someone has must be there for every student */
+  const ready = d => { const st = g.students || [], P = d.parts || {}, has = (s, k) => typeof (P[s.id] || {})[k] === "number" || (typeof d.marks[s.id] === "number" && !P[s.id]);
+    const keys = GPARTS.filter(([k]) => st.some(s => typeof (P[s.id] || {})[k] === "number")).map(([k]) => k);
+    if (allFilled(d)) return {keys: GPARTS.map(([k]) => k)};
+    if (!keys.length) return {err: "ارصد جزء واحد على الأقل (مثل الاختبار الشهري) لكل الطلاب"};
+    for (const k of keys) { const miss = st.filter(s => !has(s, k)).length; if (miss) return {err: `«${GPARTS.find(x => x[0] === k)[1]}» ناقص عند ${miss} طالب`}; }
+    return {keys}; };
+  if ($("#gpGo")) $("#gpGo").onclick = async e => { e.target.disabled = true; try { await gpImport(g); } catch (x) { console.error(x); toast("تعذّر جلب نتائج الاختبار"); } finally { e.target.disabled = false; } };
   document.querySelectorAll("[data-gp]").forEach(inp => inp.oninput = () => { const tr = inp.closest("tr"), p = {};
     tr.querySelectorAll("[data-gp]").forEach(x => { if (x.value.trim() !== "" && !isNaN(+x.value)) p[x.dataset.gk] = +x.value; });
     const t = gpSum(p), over = GPARTS.some(([k, , mx]) => p[k] > mx); inp.style.borderColor = over ? "var(--abs)" : "";
@@ -4365,7 +4397,7 @@ function bindGrades(g, who){
   if ($("#gSave")) $("#gSave").onclick = async () => { const d = base(who === "trainer" ? "draft" : (gd().status && gd().status !== "none" ? gd().status : "draft")); if (d && await put(d)) { toast("انحفظت الدرجات"); render(); } };
   if ($("#gSubmit")) $("#gSubmit").onclick = async () => {
     const d = base("submitted"); if (!d) return;
-    if (!allFilled(d)) return toast("ارصد الأجزاء الثلاثة (والنهائي) لكل الطلاب قبل الرفع");
+    const rd = ready(d); if (rd.err) return toast(rd.err);
     d.submittedAt = new Date().toISOString();
     if (await put(d)) { notify("gradesub", g.id); toast("ارتفعت الدرجات للشؤون الأكاديمية"); render(); }
   };
@@ -4375,14 +4407,16 @@ function bindGrades(g, who){
   };
   if ($("#gApprove")) $("#gApprove").onclick = async () => {
     const d = base("approved"); if (!d) return;
-    if (!allFilled(d)) return toast("فيه طلاب بدون درجة");
+    const rd = ready(d); if (rd.err) return toast(rd.err);
+    if (!allFilled(d)) { d.status = "partial"; d.pubParts = rd.keys; }
     const missing = (g.students || []).filter(s => !s.sid);
     if (missing.length) return toast(`فيه ${missing.length} طالب بدون رقم أكاديمي، اربطهم أول من تبويب الطلاب`);
-    d.approvedAt = new Date().toISOString(); d.approvedBy = S.adminRole; d.note = "";
+    d.approvedAt = new Date().toISOString(); d.approvedBy = S.adminRole; d.note = ""; if (d.status === "approved") d.pubParts = GPARTS.map(([k]) => k);
     const b = writeBatch(db);
     b.set(ref("grades/" + g.id), d);
-    (g.students || []).forEach(s => b.set(ref(`results/${s.sid}_${g.id}`), {num: s.sid, groupId: g.id, course: g.course, trainer: tName(g.trainerId), mark: d.marks[s.id], ...(d.parts && d.parts[s.id] ? {parts: d.parts[s.id]} : {}), approvedAt: d.approvedAt}));
-    try { await b.commit(); S.grades[g.id] = d; notify("grade", g.id); logAction("اعتماد الدرجات ونشرها", g.course); toast("اعتُمدت الدرجات وظهرت للطلاب"); render(); } catch (e) { handleWriteErr(e); }
+    (g.students || []).forEach(s => { const pp = Object.fromEntries(Object.entries((d.parts || {})[s.id] || {}).filter(([k]) => d.pubParts.includes(k)));
+      b.set(ref(`results/${s.sid}_${g.id}`), {num: s.sid, groupId: g.id, course: g.course, trainer: tName(g.trainerId), ...(typeof d.marks[s.id] === "number" && d.status === "approved" ? {mark: d.marks[s.id]} : {}), ...(Object.keys(pp).length ? {parts: pp} : {}), approvedAt: d.approvedAt}); });
+    try { await b.commit(); S.grades[g.id] = d; notify("grade", g.id); logAction(d.status === "partial" ? "نشر درجات جزئية" : "اعتماد الدرجات ونشرها", g.course); toast(d.status === "partial" ? "انتشرت الأجزاء المرصودة للطلاب" : "اعتُمدت الدرجات وظهرت للطلاب"); render(); } catch (e) { handleWriteErr(e); }
   };
   if ($("#gUnapprove")) $("#gUnapprove").onclick = async () => {
     const btn = $("#gUnapprove");
@@ -5548,7 +5582,7 @@ async function waText(num, type, opt){ await ensureSec();
   }
   if (type === "grades") {
     const snap = await getDocs(query(collection(db, "results"), where("num", "==", num)));
-    const res = {}; snap.docs.forEach(d => { const r = d.data(); res[r.groupId] = r; });
+    const res = {}; snap.docs.forEach(d => { const r = d.data(); if (typeof r.mark === "number") res[r.groupId] = r; });
     const lines = gs.map(g => res[g.id] ? `• ${g.course}: ${res[g.id].mark} من 100 (${letter(res[g.id].mark)})` : `• ${g.course}: لم تُعتمد بعد`);
     return `${hi}الدرجات المعتمدة:\n${lines.join("\n") || "ما فيه مقررات"}${SIGN}`;
   }
@@ -7155,7 +7189,7 @@ const finAccessUI = () => ["admin", "finance"].includes(S.adminRole);
 async function stuSummary(num){
   const box = $("#pfSum"); if (!box) return; box.innerHTML = "جاري التحميل…";
   const [att, rs, ws] = await Promise.all([studentReportData(num), getDocs(query(collection(db, "results"), where("num", "==", num))), getDocs(query(collection(db, "warnings"), where("num", "==", num))).catch(() => null)]);
-  const res = {}; rs.docs.forEach(d => { const r = d.data(); res[r.groupId] = r; });
+  const res = {}; rs.docs.forEach(d => { const r = d.data(); if (typeof r.mark === "number") res[r.groupId] = r; });
   const warns = ws ? ws.docs.map(d => d.data()) : [];
   let fin = "";
   if (finAccessUI()) { ensureFin(); const a = (S.finAcc || {})[num];
@@ -8769,7 +8803,7 @@ async function archiveTerm(term, opts, log){
   const key = term.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 60);
   for (const g of Object.values(S.groups)) {
     const docs = countable(att.filter(d => d.groupId === g.id));
-    const rows = (g.students || []).map(s => { const st = absStats(g, s.id, docs); const r = results.find(x => x.groupId === g.id && x.num === s.sid); return {name: s.name, num: s.sid || "", att: st.attPct, abs: st.a, absPct: st.absPct, level: LEVEL[st.level], mark: r ? r.mark : null}; });
+    const rows = (g.students || []).map(s => { const st = absStats(g, s.id, docs); const r = results.find(x => x.groupId === g.id && x.num === s.sid); return {name: s.name, num: s.sid || "", att: st.attPct, abs: st.a, absPct: st.absPct, level: LEVEL[st.level], mark: r && typeof r.mark === "number" ? r.mark : null}; });
     if (rows.length) await setDoc(ref(`archives/${key}_${g.id}`), {term, termKey: key, groupId: g.id, course: g.course, trainer: tName(g.trainerId), held: docs.length, rows, at: today()});
   }
   log("3/4 مسح بيانات الفصل الحالي…");
