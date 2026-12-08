@@ -3189,7 +3189,9 @@ function studentExams(el){
     if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = `متأكد؟ عندك ${e.mins} دقيقة من الحين`; return; }
     b.disabled = true;
     try { await setDoc(ref(`examSubs/${e.id}_${S.myNum}`), {eid: e.id, gid: e.gid, tid: e.tid, num: S.myNum, startedAt: serverTimestamp(), ans: {}, done: false, away: 0}); S.exTake = e.id; render(); window.scrollTo(0, 0); }
-    catch (x) { console.error(x); b.disabled = false; toast("ما قدرت أفتح الاختبار. تأكد إن وقته مفتوح"); }
+    catch (x) { console.error(x); b.disabled = false;
+      const why = x && x.code === "permission-denied" ? "النظام رفض البدء (الوقت أو الصلاحية)" : x && x.code === "unavailable" ? "ما فيه اتصال بالإنترنت" : "خطأ غير متوقع";
+      toast(`ما قدرت أفتح الاختبار: ${why}. صوّر هالرسالة للدعم الفني [${(x && x.code) || "err"}]`); }
   });
   el.querySelectorAll("[data-excont]").forEach(b => b.onclick = () => { S.exTake = b.dataset.excont; render(); window.scrollTo(0, 0); });
 }
