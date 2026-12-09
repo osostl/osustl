@@ -12569,6 +12569,7 @@ function trApproveTab(el){
       ${x.note ? `<p class="muted" style="margin:6px 0 0">ملاحظتك: ${esc(x.note)}</p>` : ""}
       ${RO() ? "" : `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${x.status === "pending" ? `<input type="text" id="tan-${esc(x.id)}" maxlength="300" class="grow" placeholder="ملاحظة للموظف (إلزامية عند عدم الاعتماد)"><button class="btn sm pri" data-taok="${esc(x.id)}" ${s == null || !pass ? "disabled" : ""}>اعتماد وإصدار الشهادة</button><button class="btn sm danger" data-tano="${esc(x.id)}">عدم الاعتماد</button>` : ""}
         ${["rejected", "testing"].includes(x.status) || (x.status === "pending" && s != null && !pass) ? `<button class="btn sm" data-tare="${esc(x.id)}">السماح بإعادة الاختبار</button>` : ""}</div>`}
+      ${x.status === "approved" && x.code ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm gold" data-tapr="${esc(x.id)}">🖨 طباعة الشهادة</button>${x.trackCode ? `<button class="btn sm gold" data-taprt="${esc(x.id)}">🏆 طباعة شهادة المسار</button>` : ""}</div>` : ""}
     </div>`; }).join("") || `<div class="card empty">ما فيه شي هنا.</div>`}</div>`}`;
   el.querySelectorAll("[data-taf]").forEach(b => b.onclick = () => { S._taF = b.dataset.taf; render(); });
   const get = id => S.trSubs[id];
@@ -12588,6 +12589,8 @@ function trApproveTab(el){
     for (const x of ready) { try { if (await approve(x, true)) n++; } catch (er) { console.error(er); } } toast(`اعتُمد ${n} اختبار وطلعت شهاداتهم`); };
   el.querySelectorAll("[data-tano]").forEach(b => b.onclick = async () => { const x = get(b.dataset.tano), note = ($("#tan-" + x.id).value || "").trim(); if (note.length < 5) return toast("اكتب سبب عدم الاعتماد");
     try { await setDoc(ref("staffTrainSub/" + x.id), {status: "rejected", score: sc(x), note: note.slice(0, 300), decidedAt: new Date().toISOString(), by: S.adminRole}, {merge: true}); logAction("عدم اعتماد تدريب داخلي", `${C[x.cid].title} · ${x.name}`); toast("انحفظ وظهر للموظف"); } catch (e) { handleWriteErr(e); } });
+  el.querySelectorAll("[data-tapr]").forEach(b => b.onclick = () => { const x = get(b.dataset.tapr), c = C[x.cid], T = trTrack(x.who), i = T.findIndex(t => t.id === c.id); trCertPrint(c, x, Number(c.step) || (i + 1) || 1, T.length || 10); });
+  el.querySelectorAll("[data-taprt]").forEach(b => b.onclick = () => { const x = get(b.dataset.taprt); trTrackCertPrint({name: x.name || "", pid: x.pid}, x, trTrack(x.who).length || 10); });
   el.querySelectorAll("[data-tare]").forEach(b => b.onclick = async () => { const x = get(b.dataset.tare); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟ يرجع يدرس ويختبر من جديد"; return; }
     try { await setDoc(ref("staffTrainSub/" + x.id), {status: "open", openedAt: serverTimestamp(), tries: (Number(x.tries) || 0) + 1, lastScore: x.score ?? sc(x) ?? null, ans: [], task: "", startAt: null}, {merge: true}); logAction("إعادة فتح اختبار تدريب داخلي", `${C[x.cid].title} · ${x.name || x.wlab}`); toast("انفتح له من جديد"); } catch (e) { handleWriteErr(e); } });
 }
@@ -12657,9 +12660,9 @@ function trAdminTab(el){
 const SEAL_BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const sealExempt = () => S.adminRole === "admin" || !["admin", "trainer"].includes(S.role);
 const sealHas = h => (okImg((S.sigs || {}).director) && h.includes(S.sigs.director)) || (okImg(S.stamp) && h.includes(S.stamp));
-const sealTok = h => { Object.entries(S.sigs || {}).forEach(([k, v]) => { if (okImg(v)) h = h.split(v).join(`%%SG:${k}%%`); }); if (okImg(S.stamp)) h = h.split(S.stamp).join("%%SG:stamp%%"); return h.replace(/data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+/g, SEAL_BLANK); };
+const sealTok = h => { Object.entries(S.sigs || {}).forEach(([k, v]) => { if (okImg(v)) h = h.split(v).join(`%%SG:${k}%%`); }); if (okImg(S.stamp)) h = h.split(S.stamp).join("%%SG:stamp%%"); h = h.split(C2_LOGO).join("%%SG:clogo%%").split(C2_WM).join("%%SG:cwm%%"); return h.replace(/data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+/g, SEAL_BLANK); };
 const sealStrip = h => { [okImg((S.sigs || {}).director) && S.sigs.director, okImg(S.stamp) && S.stamp].filter(Boolean).forEach(v => { h = h.split(v).join(SEAL_BLANK); }); return h; };
-const sealUntok = (h, withSeal) => h.replace(/%%SG:([a-z]+)%%/g, (m, k) => (k === "stamp" || k === "director") && !withSeal ? SEAL_BLANK : k === "stamp" ? (okImg(S.stamp) ? S.stamp : SEAL_BLANK) : okImg((S.sigs || {})[k]) ? S.sigs[k] : SEAL_BLANK);
+const sealUntok = (h, withSeal) => h.replace(/%%SG:([a-z]+)%%/g, (m, k) => k === "clogo" ? C2_LOGO : k === "cwm" ? C2_WM : (k === "stamp" || k === "director") && !withSeal ? SEAL_BLANK : k === "stamp" ? (okImg(S.stamp) ? S.stamp : SEAL_BLANK) : okImg((S.sigs || {})[k]) ? S.sigs[k] : SEAL_BLANK);
 const sealKey = (title, pages) => { let h = 2166136261; const t = title + "\u0001" + pages.map(p => sealTok(p.html || "")).join("\u0002"); for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619) >>> 0; return h.toString(36) + "-" + t.length.toString(36); };
 const sealBadge = () => { const n = (S.sealReqs || []).filter(r => r.status === "new").length; return n ? ` (${n})` : ""; };
 const sealMine = () => (S.sealReqs || []).filter(r => r.byEmail === (S.authUser || {}).email);
@@ -12721,6 +12724,7 @@ async function sealPrint(r, title, pages, land, dept, tok){
   try { await setDoc(ref("sealReqs/" + r.id), {uses: (Number(r.uses) || 0) + 1, lastUse: new Date().toISOString()}, {merge: true}); }
   catch (x) { return toast("انتهت صلاحية الموافقة أو عدد طبعاتها"); }
   sealClose(); logAction("طباعة بتوقيع المدير التنفيذي والختم (بموافقة)", title);
+  if (tok) { try { await trLoadSigs(); } catch (x) {} }
   S._sealPass = true; try { printFrame(title, tok ? pages.map(p => ({...p, html: sealUntok(p.html || "", true)})) : pages, land, dept); } finally { S._sealPass = false; }
 }
 /* المدير التنفيذي: الطلبات */
