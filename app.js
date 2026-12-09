@@ -840,6 +840,7 @@ function stuFsLive(){
     S.subs.push(onSnapshot(query(collection(db, "excuses"), where("num", "==", S.myNum)), snap => { S.myExc = snap.docs.map(d => ({id: d.id, ...d.data()})); if (!busyEditing()) render(); }, () => {}));
     S.subs.push(onSnapshot(ref("finAccounts/" + S.myNum), snap => { S.myFin = snap.exists() ? snap.data() : null; if (!busyEditing()) render(); }, () => {}));
     S.subs.push(onSnapshot(query(collection(db, "acReqs"), where("num", "==", S.myNum)), snap => { S.myAReq = snap.docs.map(d => ({id: d.id, ...d.data()})); if (!busyEditing()) render(); }, () => {}));
+    S.subs.push(onSnapshot(query(collection(db, "wdReqs"), where("num", "==", S.myNum)), snap => { S.myWd = snap.docs.map(d => ({id: d.id, ...d.data()})); if (!busyEditing() && !S.wdForm) render(); }, () => {}));
     S.subs.push(onSnapshot(query(collection(db, "finReqs"), where("num", "==", S.myNum)), snap => { S.myFReq = snap.docs.map(d => ({id: d.id, ...d.data()})); if (!busyEditing()) render(); }, () => {}));
     /* lists a trainee only reads: from this device for an hour (Firebase's daily read limit); «تحديث» or a payment refreshes them */
     const mine = c => query(collection(db, c), where("num", "==", S.myNum));
@@ -954,6 +955,7 @@ function startData(){
     watchStaffLock(); watchMsgs(); watchTasks(); watchTrMsgs(); watchStaffReqs(); watchDevPend();
     if (!RO()) { S.mail = null; mailSubs(); }
     watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr();
+    if (!MAILONLY()) S.subs.push(onSnapshot(collection(db, "wdReqs"), snap => { S.wd = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
     if (!FIN()) S.subs.push(onSnapshot(collection(db, "acReqs"), snap => { S.aReqs = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
     if (!FIN()) S.subs.push(onSnapshot(collection(db, "waivers"), snap => { S.waivers = {}; snap.docs.forEach(d => S.waivers[d.id] = d.data()); afterData(); }, () => {}));
     S._fcOK = !RO();   // fee status list: loaded on demand (ensureFC)
@@ -3809,7 +3811,7 @@ const EXC_ST = {pending: "قيد المراجعة", accepted: "مقبول", reje
 const EXC_PILL = {pending: "l", accepted: "p", rejected: "a"};
 function studentTabs(){
   const open = Object.values(S.groups).filter(g => g.evalOpen && !(S.myEvals || []).some(e => e.groupId === g.id)).length;
-  const tabs = [["home", "الرئيسية"], ...(campOn() ? [["camp", "🛡️ معسكر الأمن السيبراني"]] : []), ["msgs", "📨 رسائلي" + (unreadMsgs().length ? ` (${unreadMsgs().length})` : "")], ...(S.cfMenu ? [["coffee", "☕ كوفي دوفي" + ((S.cfMine || []).some(r => r.status === "ready") ? " (جاهز)" : "")]] : []), ["card", "بطاقتي"], ["att", "حضوري"], ["exams", "الاختبارات" + ((S.myExams || []).some(e => exState(e, Date.now(), S.myNum) === "open" && !(S.mySubs || {})[e.id]) ? " (1)" : "")], ["exc", "الأعذار"], ["warn", "الإنذارات" + ((S.myWarn || []).length ? ` (${S.myWarn.length})` : "")], ["eval", "التقييم" + (open ? ` (${open})` : "")], ["areq", "طلبات الأكاديمية" + ((S.myAReq || []).some(r => r.status === "done" && r.reply && !r.seen) ? " (1)" : "")], ...(finShown() ? [["freq", "المالية والدفع" + ((S.myFReq || []).some(r => r.type === "invoice" && r.status === "approved" && !r.seen) ? " (1)" : "")]] : []), ...(S.survey && S.survey.open ? [["survey", "الاستبيان" + (S.surveyDone === S.survey.id ? "" : " (1)")]] : [])];
+  const tabs = [["home", "الرئيسية"], ...(campOn() ? [["camp", "🛡️ معسكر الأمن السيبراني"]] : []), ["msgs", "📨 رسائلي" + (unreadMsgs().length ? ` (${unreadMsgs().length})` : "")], ...(S.cfMenu ? [["coffee", "☕ كوفي دوفي" + ((S.cfMine || []).some(r => r.status === "ready") ? " (جاهز)" : "")]] : []), ["card", "بطاقتي"], ["exams", "الاختبارات" + ((S.myExams || []).some(e => exState(e, Date.now(), S.myNum) === "open" && !(S.mySubs || {})[e.id]) ? " (1)" : "")], ["exc", "الأعذار"], ["warn", "الإنذارات" + ((S.myWarn || []).length ? ` (${S.myWarn.length})` : "")], ["eval", "التقييم" + (open ? ` (${open})` : "")], ["areq", "طلبات الأكاديمية" + ((S.myAReq || []).some(r => r.status === "done" && r.reply && !r.seen) ? " (1)" : "")], ...(finShown() ? [["freq", "المالية والدفع" + ((S.myFReq || []).some(r => r.type === "invoice" && r.status === "approved" && !r.seen) ? " (1)" : "")]] : []), ...(S.survey && S.survey.open ? [["survey", "الاستبيان" + (S.surveyDone === S.survey.id ? "" : " (1)")]] : [])];
   return `<div class="card" style="padding:10px 12px"><div class="tabs" style="border:0;padding:0">${tabs.map(([k, v]) => `<button class="tab ${(S.sTab || "home") === k ? "on" : ""}" data-stab="${k}">${v}</button>`).join("")}</div></div>`;
 }
 function bindStudentTabs(app){ app.querySelectorAll("[data-stab]").forEach(b => b.onclick = () => { S.sTab = b.dataset.stab; render(); window.scrollTo(0, 0); }); }
@@ -3852,7 +3854,6 @@ function renderStudent(app){
     <div class="row"><span class="code">${esc(st.num)}</span><span class="pill ${st.gender}">${GENDER[st.gender] || ""}</span>${S.myTvtc ? `<a class="btn sm gold" target="_blank" rel="noopener" href="${esc(S.myTvtc)}">📄 سجلي التدريبي الرسمي</a>` : ""}</div>
     <div class="stats" style="margin-top:12px">
       <div class="stat"><div class="n">${gs.length}</div><div class="l">مقررات</div></div>
-      <div class="stat"><div class="n">${avgAtt === null ? "—" : avgAtt + "%"}</div><div class="l">متوسط الحضور</div></div>
       <div class="stat"><div class="n">${approved.length}/${gs.length}</div><div class="l">درجات معتمدة</div></div>
       <div class="stat"><div class="n">${avgMark === null ? "—" : avgMark}</div><div class="l">متوسط الدرجات</div></div>
     </div>
@@ -3863,14 +3864,12 @@ function renderStudent(app){
         <div class="grow">
           <div class="t">${esc(c.g.course)}</div>
           <div class="muted">${esc(tName(c.g.trainerId))}${c.g.mode ? " · " + esc(c.g.mode) : ""}</div>
-          <div class="muted" style="margin-top:4px">الحضور: ${c.rate === null ? "ما بدأ التحضير" : `${c.pres} من ${c.sessions} محاضرة (${c.rate}%)`}</div>
-          ${c.rate === null ? "" : `<span class="bar" style="display:block;margin-top:6px;max-width:220px"><i style="width:${c.rate}%"></i></span>
-          <div class="muted" style="margin-top:6px">الغياب: ${c.ab.a} (${c.ab.absPct}%) ${levelPill(c.ab)}${c.ab.remaining !== null ? ` · باقي لك ${c.ab.remaining} غياب قبل الحرمان` : ""}</div>`}
+          <!-- attendance, absence and deprivation figures stay with academic affairs and are not shown to the trainee -->
           ${(c.g.recordings || []).length ? `<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">تسجيلات المحاضرات (${c.g.recordings.length})</summary><div class="list" style="margin-top:6px">${c.g.recordings.map((r, i) => r.rid ? `<button class="item" style="padding:8px 10px;width:100%;text-align:start;background:none;border:0;cursor:pointer;color:inherit" data-splay="${esc(c.g.id)}|${i}"><span class="grow">${dH(r.date)} · ${esc(r.title)}</span><span class="btn sm">مشاهدة</span></button>` : validLink(r.url) ? `<a class="item" style="padding:8px 10px;text-decoration:none;color:inherit" href="${esc(r.url)}" target="_blank" rel="noopener"><span class="grow">${dH(r.date)} · ${esc(r.title)}</span><span class="btn sm">مشاهدة</span></a>` : "").join("")}</div></details>` : ""}
           ${c.g.meetLink || MEET() ? `<div style="margin-top:10px"><button class="btn sm ${c.live ? "gold" : ""}" data-join="${esc(c.g.id)}">${c.live ? "الآن · " : ""}دخول المحاضرة${MEET() ? "" : " " + meetLabel(c.g.meetLink)}</button>${c.live ? ` <span class="muted">${fmtTime(c.live.from)} – ${fmtTime(c.live.to)}</span>` : ""}</div>` : ""}
         </div>
         <div style="text-align:center;min-width:92px">
-          ${c.r ? `${typeof c.r.mark === "number" ? `<div style="font-size:26px;font-weight:700;color:var(--green)">${c.r.mark}</div><span class="pill ${c.r.mark >= PASS ? "p" : "a"}">${letter(c.r.mark)}</span>` : `<span class="pill">المجموع بعد النهائي</span>`}${c.r.parts ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.7;text-align:start">${GPARTS.map(([k, l, m]) => `${l}: <b>${c.r.parts[k] ?? "—"}</b>/${m}`).join("<br>")}</div>` : ""}` : `<span class="pill">لم تُعتمد بعد</span>`}
+          ${c.r ? `${typeof c.r.mark === "number" ? `<div style="font-size:26px;font-weight:700;color:var(--green)">${c.r.mark}</div><span class="pill ${c.r.mark >= PASS ? "p" : "a"}">${letter(c.r.mark)}</span>` : `<span class="pill">المجموع بعد النهائي</span>`}${c.r.parts ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.7;text-align:start">${GPARTS.map(([k, l, m]) => `${l}: <b>${c.r.parts[k] ?? "—"}</b>/${m}`).join("<br>")}</div>` : ""}` : ""}
         </div>
       </div>`).join("") || `<div class="empty">ما فيه مقررات مسجلة لك بعد.</div>`}</div>
   </div>
@@ -3884,7 +3883,8 @@ function renderStudent(app){
   labCard(app);   // للمتدرب في شعبة مربوطة بالمختبر: زر الدخول ودرجاته في المختبر
 }
 
-function studentAtt(el){
+function studentAtt(el){ el.innerHTML = `<div class="card empty">سجلات الحضور عند الشؤون الأكاديمية.</div>`; }
+function studentAttOld(el){
   const cs = myCourseStats(), th = TH();
   el.innerHTML = `<div class="card"><h2>حضوري</h2><p class="muted" style="margin:0">الإنذار الأول عند ${th.warn1}% غياب، والثاني عند ${th.warn2}%، والحرمان عند ${th.deny}%. التأخير يُحسب حضور، والعذر المقبول ما يُحسب غياب.</p></div>
   ${cs.map(({g, entry, docs, ab}) => `<div class="card">
@@ -3897,9 +3897,8 @@ function studentAtt(el){
       <div class="stat"><div class="n">${ab.e}</div><div class="l">مستأذن / عذر</div></div>
       <div class="stat"><div class="n">${ab.remaining === null ? "—" : ab.remaining}</div><div class="l">باقي قبل الحرمان</div></div>
     </div>
-    ${docs.length ? `<div class="tbl" style="margin-top:10px"><table><thead><tr><th>التاريخ</th><th>الحالة</th><th>الحضور</th><th>الانصراف</th></tr></thead><tbody>
-      ${docs.map(d => { const r = (entry && d.rec && d.rec[entry.id]) || {}; const k = r.st || "a"; return `<tr><td>${esc(fmtDate(d.date))}</td><td><span class="pill ${k}">${STATUS[k]}</span></td><td>${fmtTime(r.in)}</td><td>${fmtTime(r.out)}</td></tr>`; }).join("")}
-    </tbody></table></div>` : `<p class="muted">ما بدأ التحضير في هذا المقرر.</p>`}
+    ${docs.length ? "" : `<p class="muted">ما بدأ التحضير في هذا المقرر.</p>`}
+    <!-- the day-by-day attendance and leave log stays with academic affairs; the trainee sees the totals only -->
   </div>`).join("") || `<div class="card empty">ما فيه مقررات</div>`}`;
 }
 async function compressImage(file){
@@ -4814,17 +4813,17 @@ document.addEventListener("click", e => {
 const ACAD_KEYS = ["adm", "groups", "students", "trainers", "grades", "exams", "follow", "excuses", "absrec", "grads", "areqs", "evals"];   // أدوات الشؤون الأكاديمية في حساب الإدارة العامة
 function renderAdmin(app){
   if (RO()) {
-    const tabsRO = [["tasks", "المهام" + taskBadge()], ["corr", "الصادر والوارد"], ["meet", "الاجتماعات" + meetBadge()], ["memos", "المراسلات" + memoBadge()], ["dradm", "🏢⚖️ الإدارية والقانونية"], ["weekly", "التقرير الأسبوعي"], ["dash", "لوحة اليوم"], ["kpi", "المؤشرات"], ["follow", "المتابعة"], ["report", "التقارير"], ["finance", "المالية"], ["hr", "الموارد البشرية"], ["trmsgs", "رسائل المدربين"], ["sreq", "طلبات الإجازة"], ["logs", "سجل الإدارات"], ["archive", "الأرشيف"]];
+    const tabsRO = [["tasks", "المهام" + taskBadge()], ["corr", "الصادر والوارد"], ["meet", "الاجتماعات" + meetBadge()], ["memos", "المراسلات" + memoBadge()], ["dradm", "🏢⚖️ الإدارية والقانونية"], ["weekly", "التقرير الأسبوعي"], ["dash", "لوحة اليوم"], ["kpi", "المؤشرات"], ["follow", "المتابعة"], ["wd", "طلبات الانسحاب"], ["report", "التقارير"], ["finance", "المالية"], ["hr", "الموارد البشرية"], ["trmsgs", "رسائل المدربين"], ["sreq", "طلبات الإجازة"], ["logs", "سجل الإدارات"], ["archive", "الأرشيف"]];
     if (!tabsRO.some(([k]) => k === S.aTab)) S.aTab = "tasks";
     app.innerHTML = `<div class="notice">بوابة الجهة الرقابية: تطّلع على كل أعمال المعهد وتصدّرها، وترسل مهام للإدارات وتستلم تقاريرها. التعديل على البيانات يبقى عند الإدارات.</div>${tabMenu(tabsRO, S.aTab, "at")}<div id="ab"></div>`;
     app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
-    ({dradm: drOverTab, corr: corrTab, tasks: tasksTab, meet: meetingsTab, memos: memosTab, weekly: weeklyTab, dash: adminDash, kpi: adminKpi, follow: adminFollow, report: adminReport, finance: adminFinance, hr: hrTab, trmsgs: adminTrMsgs, sreq: staffReqsView, logs: adminLogs, archive: adminArchive})[S.aTab]($("#ab"));
+    ({wd: wdTab, dradm: drOverTab, corr: corrTab, tasks: tasksTab, meet: meetingsTab, memos: memosTab, weekly: weeklyTab, dash: adminDash, kpi: adminKpi, follow: adminFollow, report: adminReport, finance: adminFinance, hr: hrTab, trmsgs: adminTrMsgs, sreq: staffReqsView, logs: adminLogs, archive: adminArchive})[S.aTab]($("#ab"));
     if (["finance", "hr", "logs"].includes(S.aTab)) ownerReadOnly($("#ab"));
     if (RO()) app.querySelectorAll("#ab [data-issue], #issueAll, #cIssue, [data-rc], [data-twa], [data-wabs], [data-warn]").forEach(x => x.remove());
     return;
   }
   if (FIN()) {
-    app.innerHTML = `<div id="drFin"></div><div id="ab"></div>`; adminFinance($("#ab")); drFinCard($("#drFin")); return;
+    app.innerHTML = `<div id="wdFin"></div><div id="drFin"></div><div id="ab"></div>`; adminFinance($("#ab")); drFinCard($("#drFin")); wdFinCard($("#wdFin")); return;
   }
   if (MAILONLY()) {
     const mt = [...(S.adminRole === "admission" ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ...(S.adminRole === "hr" ? [["hr", "الموارد البشرية"]] : []), ...(S.adminRole === "tech" ? [["tickets", "البلاغات التقنية" + tkBadge()], ["lab", "🧪 المختبر"]] : []), ...((DR_DEPT_K[S.adminRole] || []).map(k => ["dr_" + k, DR_TAB_N[k] + drBadge(S.adminRole, k)])), ["memos", "المراسلات" + memoBadge()], ["meet", "الاجتماعات" + meetBadge()], ["corr", "الصادر والوارد" + corrBadge()], ["mail", "البريد" + mailBadge()], ["tasks", "المهام" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()]];
@@ -4834,7 +4833,7 @@ function renderAdmin(app){
     if (S.aTab.startsWith("dr_")) { S.drSec = S.aTab.slice(3); drDeptTab($("#ab"), S.adminRole); return; }
     ({lab: el => { labCard(el); if (!el.querySelector("#labCard")) el.innerHTML = `<div class="card muted">المختبر غير متاح لحسابك.</div>`; }, corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
   }
-  const tabs = [["dash","لوحة اليوم"],...(S.adminRole === "admin" ? [["cmd","🧭 مركز القيادة"]] : []),["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","المهام" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل" + ((S.devPend || []).length ? ` (📱${S.devPend.length})` : "")]] : [])];
+  const tabs = [["dash","لوحة اليوم"],...(S.adminRole === "admin" ? [["cmd","🧭 مركز القيادة"]] : []),["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب"], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],...(["admin", "academic"].includes(S.adminRole) ? [["wd","طلبات الانسحاب" + wdBadge()]] : []),["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","المهام" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل" + ((S.devPend || []).length ? ` (📱${S.devPend.length})` : "")]] : [])];
   if (!tabs.some(([k]) => k === S.aTab)) S.aTab = "dash";
   const waiting = Object.values(S.grades).filter(x => x.status === "submitted").length;
   const lab = Object.fromEntries(tabs.map(([k, v]) => [k, `${v}${k === "grades" && waiting ? ` (${waiting})` : ""}${k === "follow" && S.allAtt && ["academic", "admin"].includes(S.adminRole) ? (n => n ? ` (${n})` : "")(absAlerts().alerts.filter(alertWaiting).length) : ""}${k === "excuses" && (S.excuses || []).filter(x => x.status === "pending").length ? ` (${S.excuses.filter(x => x.status === "pending").length})` : ""}`]));
@@ -4852,7 +4851,7 @@ function renderAdmin(app){
   app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at === "acad" ? (acadKeys.includes(S._acadLast) ? S._acadLast : acadKeys[0]) : b.dataset.at; render(); });
   if ($("#nagAbs")) $("#nagAbs").onclick = () => { S.aTab = "follow"; render(); };
   if ($("#nagBk")) $("#nagBk").onclick = async e => { e.target.disabled = true; try { await backupAll(); toast("نزلت النسخة الاحتياطية"); render(); } catch (x) { console.error(x); toast("تعذّر أخذ النسخة"); e.target.disabled = false; } };
-  ({cmd: cmdTab, dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, biz: bizTab, areqs: adminAcReqs, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
+  ({cmd: cmdTab, dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, biz: bizTab, areqs: adminAcReqs, wd: wdTab, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
 }
 
 function adminDash(el){
@@ -6906,6 +6905,7 @@ function studentCoffee(el){
   };
 }
 function studentAcReq(el){
+  if (S.wdForm) { el.innerHTML = `<div id="wdBox"></div>`; wdStudentCard($("#wdBox")); return; }
   const reqs = (S.myAReq || []).slice().sort((a, b) => (b.at || "").localeCompare(a.at || ""));
   const lastPhone = (reqs.find(r => r.phone) || {}).phone || "";
   el.innerHTML = `<div class="card"><h2>عندك سؤال؟</h2><p class="muted" style="margin-top:0">اكتب سؤالك بكلامك، وتطلع لك الإجابة على طول.</p>
@@ -6924,6 +6924,7 @@ function studentAcReq(el){
       : `<p class="muted" style="margin:0">ما لقيت إجابة جاهزة. <a href="#arForm" id="fqAsk">أرسل سؤالك للشؤون الأكاديمية</a> ويردون عليك.</p>`;
     $("#fqAsk").onclick = e => { e.preventDefault(); if (!$("#arT").value.trim()) $("#arT").value = q; $("#arForm").scrollIntoView({behavior: "smooth"}); $("#arT").focus(); };
   };
+  { const wb = document.createElement("div"); wb.id = "wdBox"; if ((S.myWd || []).some(r => WD_OPEN.includes(r.status) || ["approved", "rejected"].includes(r.status))) el.prepend(wb); else el.append(wb); wdStudentCard(wb); }
   let fqT; $("#fqS").oninput = () => { clearTimeout(fqT); fqT = setTimeout(fqShow, 250); }; if (S._fqS) fqShow();
   reqs.filter(r => r.status === "done" && r.reply && !r.seen).forEach(r => setDoc(ref("acReqs/" + r.id), {seen: true}, {merge: true}).catch(() => {}));
   $("#arSend").onclick = async e => {
@@ -6957,6 +6958,321 @@ function adminAcReqs(el){
     try { await deleteDoc(ref("acReqs/" + b.dataset.ardel)); toast("انحذف"); } catch (e) { handleWriteErr(e); }
   });
 }
+/* ---------- الانسحاب من الدبلوم: لائحة وسياسة الانسحاب والتأجيل ----------
+   المتدرب يقدّم الطلب من «طلبات الأكاديمية» ← الشؤون الأكاديمية تراجع الوضع الأكاديمي ← المالية تعبّي المخالصة
+   ← الإدارة العامة تعتمد أو ترفض ← المالية تصرف الاسترداد (إن وُجد). wdReqs = الطلب، wdBank = الآيبان (المالية والإدارة فقط)،
+   wdFiles = المرفقات (صور، كل صورة في مستند). أيام العمل: الأحد–الخميس. */
+const WD_ST = {acad: "عند الشؤون الأكاديمية", returned: "أُعيد لك لاستكمال النواقص", fin: "عند الشؤون المالية", admin: "عند الإدارة العامة للاعتماد", approved: "اعتُمد الانسحاب", rejected: "رُفض الطلب", appeal: "تظلّم عند الإدارة العامة", final: "رُفض التظلّم", refunded: "اعتُمد الانسحاب · مكتمل", cancel: "ألغيته"};
+const WD_PILL = {acad: "l", returned: "a", fin: "l", admin: "l", approved: "p", rejected: "a", appeal: "e", final: "a", refunded: "p", cancel: ""};
+const WD_OPEN = ["acad", "returned", "fin", "admin", "appeal"];
+const WD_FIN_ST = {none: "لا توجد متأخرات", paid: "سُددت المتأخرات بالكامل", late: "توجد متأخرات (تُرفع لموافقة الإدارة على الجدولة)"};
+const WD_SCHED = {na: "لا ينطبق", ok: "موافقة على جدولة المتأخرات (مرفق التعهد)", no: "عدم الموافقة"};
+const wdRef = r => `WD-${String(r.at || "").slice(0, 4) || new Date().getFullYear()}-${String(r.id || "").split("-").pop().slice(-5).toUpperCase()}`;
+const wdIsWork = d => ![5, 6].includes(new Date(d + "T12:00:00").getDay());
+/* working days from a date (not counting it) up to today */
+function wdDays(from){
+  const a = String(from || "").slice(0, 10), b = today(); if (!a || a >= b) return 0;
+  let n = 0; const d = new Date(a + "T12:00:00");
+  for (let i = 0; i < 400; i++) { d.setDate(d.getDate() + 1); const s = d.toISOString().slice(0, 10); if (s > b) break; if (wdIsWork(s)) n++; }
+  return n;
+}
+function wdAdd(from, n){
+  const d = new Date(String(from || today()).slice(0, 10) + "T12:00:00");
+  while (n > 0) { d.setDate(d.getDate() + 1); if (wdIsWork(d.toISOString().slice(0, 10))) n--; }
+  return d.toISOString().slice(0, 10);
+}
+const wdStep = (act, note) => ({role: S.role === "student" ? "student" : S.adminRole, act, ...(note ? {note: String(note).slice(0, 400)} : {}), at: new Date().toISOString()});
+const wdWho = role => role === "student" ? "المتدرب" : role === "academic" ? "الشؤون الأكاديمية" : role === "finance" ? "الشؤون المالية" : role === "admin" ? "الإدارة العامة" : ROLES[role] || role;
+const wdSla = r => { if (!["acad", "fin", "admin", "appeal"].includes(r.status)) return ""; const n = wdDays(r.sub || r.at); return `<span class="pill ${n > 5 ? "a" : n >= 4 ? "e" : ""}">يوم عمل ${n} من 5</span>`; };
+const wdIbanOk = s => /^SA\d{22}$/.test(String(s || "").replace(/\s+/g, "").toUpperCase());
+const wdMask = s => { const x = String(s || "").replace(/\s+/g, ""); return x ? x.slice(0, 4) + "••••••••••••••" + x.slice(-4) : ""; };
+
+const WD_POLICY = [
+  "يُقدَّم الطلب على النموذج المعتمد (هذا الطلب في البوابة)، ولا يُعتد بأي طلب شفهي، وتستلم إشعاراً برقم الطلب وتاريخ تقديمه.",
+  "يبت المعهد في الطلب خلال (5) أيام عمل من اكتمال المسوغات النظامية والمالية، ويُبلَّغ القرار كتابياً، ويكون الرفض مسبباً.",
+  "يُشترط سداد كل المستحقات والمتأخرات حتى تاريخ الطلب، ويجوز استثناءً جدولة المتأخرات بتعهد موقع بعد موافقة كتابية صريحة من إدارة المعهد.",
+  "يسري أثر الانسحاب من تاريخ استلام الطلب مكتملاً ومستوفياً للمخالصة المالية، ويُطوى قيدك ويُغلق ملفك التدريبي بعدها.",
+  "قبل بدء الفصل التدريبي: يُسترد ما دفعته عن رسوم الفصل بعد خصم رسوم التسجيل المقررة في العقد (إن وجدت).",
+  "بعد بدء الفصل التدريبي: لا تُسترد رسوم الفصل الجاري، وتلتزم بسداد المستحقات المترتبة عليك قبل اعتماد الانسحاب.",
+  "إذا ألغى المعهد البرنامج أو لم يفتتح الشعبة: يُسترد كامل المبلغ المدفوع بما فيه رسوم التسجيل.",
+  "تُصرف المبالغ المستحقة للاسترداد خلال مدة لا تتجاوز (14) يوم عمل من اعتماد الطلب، وبذات وسيلة السداد الأصلية.",
+  "في الظرف القهري (مرض مانع مثبت بتقرير طبي معتمد، وفاة أحد الأقارب من الدرجة الأولى، أو ظرف قاهر تقبله الإدارة) يجوز تحويل المبلغ المدفوع عن الفصل الجاري إلى رصيد دائن يُحتسب لك إذا عدت خلال عام تدريبي واحد.",
+  "العودة بعد الانسحاب تُعد تسجيلاً جديداً يخضع لشروط القبول والرسوم السارية حينها.",
+  "يحق لك التظلم كتابياً لدى مدير المعهد خلال (10) أيام عمل من إبلاغك بالقرار، وتبت الإدارة في التظلم خلال (10) أيام عمل."];
+const WD_ACK = [
+  "أطلب الانسحاب النهائي من الدبلوم التدريبي الموضح أعلاه بمحض إرادتي واختياري، وأقر باطلاعي التام على أحكام «لائحة وسياسة الانسحاب والتأجيل» وعقد التسجيل وفهمي الكامل لبنودهما.",
+  "أقر بأن أثر الانسحاب يسري اعتباراً من تاريخ استلام المعهد لهذا الطلب مكتملاً ومستوفياً للمخالصة المالية أو موافقة الإدارة على الجدولة، وتُعامل الرسوم المدفوعة وفق الضوابط المالية المعتمدة بحسب توقيت التقديم.",
+  "أقر بأن انسحابي لا يُسقط ولا يُبرئ ذمتي من أي مستحقات أو متأخرات مالية حل أجلها حتى تاريخ الطلب، وألتزم بسدادها كاملة أو الالتزام بجدولتها خطياً حال صدور موافقة خطية من إدارة المعهد على ذلك قبل اعتماد طلب الانسحاب، وأعلم أنه في حال وجود متأخرات دون سداد أو موافقة خطية من الإدارة على الجدولة يُرفض الطلب، وللمعهد حق المطالبة بمستحقاته بالطرق النظامية.",
+  "أعلم أن قيدي يُطوى ويُغلق ملفي التدريبي نهائياً بعد استيفاء المستحقات أو اعتماد جدولتها من الإدارة، وأن رغبتي في العودة مستقبلاً تُعد تسجيلاً جديداً يخضع لشروط القبول والرسوم السارية حينها.",
+  "في حال استحقاقي لأي مبلغ مسترد نظاماً، يُصرف خلال (14) يوم عمل من تاريخ اعتماد الانسحاب بذات وسيلة السداد الأصلية أو إلى الحساب البنكي المبيّن، كما أقر بصحة كافة البيانات الواردة في هذا الطلب."];
+
+/* ===== المتدرب ===== */
+function wdStudentCard(box){
+  if (!box) return;
+  const mine = (S.myWd || []).slice().sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  const cur = mine.find(r => WD_OPEN.includes(r.status)) || mine.find(r => ["approved", "rejected"].includes(r.status) && wdDays((r.decision || {}).at || r.at) <= 14);
+  if (S.wdForm) return wdStudentForm(box, S.wdForm === true ? null : mine.find(r => r.id === S.wdForm));
+  if (!cur) {
+    box.innerHTML = `<div class="card"><h2 style="margin-top:0">طلب انسحاب من الدبلوم</h2><p class="muted" style="margin:0 0 10px">قبل ما تقدّم، اقرأ ملخص لائحة الانسحاب. الطلب يمر على الشؤون الأكاديمية ثم المالية ثم الإدارة العامة، ويوصلك القرار هنا.</p><button class="btn" id="wdNew">تقديم طلب انسحاب</button></div>`;
+    $("#wdNew").onclick = () => { S.wdForm = true; render(); };
+    return;
+  }
+  const r = cur, dec = r.decision || {}, rf = r.refund || {};
+  const canAppeal = r.status === "rejected" && wdDays(dec.at) <= 10;
+  box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">طلب الانسحاب <span class="muted" dir="ltr" style="font-size:13px">${esc(wdRef(r))}</span></h2><span class="pill ${WD_PILL[r.status] || ""}">${esc(WD_ST[r.status] || r.status)}</span></div>
+    <p class="muted" style="margin:6px 0">قدّمته ${esc(fmtIso(r.at))}${r.status === "returned" ? "" : " · يُبت فيه خلال 5 أيام عمل من اكتمال المسوغات"}</p>
+    ${r.status === "returned" ? `<div class="notice err" style="margin:8px 0"><b>المطلوب منك:</b> ${esc(((r.acad || {}).note) || "استكمل النواقص")}</div>` : ""}
+    ${["approved", "refunded"].includes(r.status) ? `<div class="notice" style="margin:8px 0"><b>اعتمدت الإدارة العامة انسحابك</b> بتاريخ ${esc(bothDates(String(dec.at || "").slice(0, 10)))}.${Number(rf.amount) > 0 ? ` مبلغ الاسترداد: <b>${SAR(rf.amount)}</b>${r.status === "refunded" ? " · تم الصرف" : ` · يُصرف خلال 14 يوم عمل (بحد أقصى ${esc(bothDates(rf.due || ""))})`}.` : " لا يوجد مبلغ مسترد."}</div>` : ""}
+    ${["rejected", "final"].includes(r.status) ? `<div class="notice err" style="margin:8px 0"><b>سبب الرفض:</b> ${esc(dec.reason || "")}</div>` : ""}
+    ${r.status === "appeal" ? `<div class="notice" style="margin:8px 0">تظلّمك وصل للإدارة العامة، وتبت فيه خلال 10 أيام عمل.</div>` : ""}
+    <div class="muted" style="font-size:12px;margin-top:6px">${(r.steps || []).map(s => `${esc(wdWho(s.role))}: ${esc(s.act)}${s.note && s.role !== "finance" ? ` («${esc(s.note)}»)` : ""} · ${esc(fmtIso(s.at))}`).join("<br>")}</div>
+    ${canAppeal ? `<label for="wdAp" style="margin-top:10px">تظلّم (خلال 10 أيام عمل من القرار)</label><textarea id="wdAp" rows="3" maxlength="1000" placeholder="اكتب أسباب تظلّمك"></textarea>` : ""}
+    <div class="row" style="margin-top:10px;gap:6px">
+      ${r.status === "returned" ? `<button class="btn pri" id="wdEdit">استكمال الطلب وإعادة إرساله</button>` : ""}
+      ${["acad", "returned"].includes(r.status) ? `<button class="btn danger" id="wdCancel">إلغاء الطلب</button>` : ""}
+      ${canAppeal ? `<button class="btn pri" id="wdApS">إرسال التظلّم</button>` : ""}
+      <button class="btn" id="wdPr">نسخة PDF من الطلب</button>
+      ${!WD_OPEN.includes(r.status) ? `<button class="btn" id="wdNew">طلب جديد</button>` : ""}
+    </div></div>`;
+  const upd = async (patch, msg) => { try { await setDoc(ref("wdReqs/" + r.id), patch, {merge: true}); toast(msg); } catch (e) { handleWriteErr(e); } };
+  if ($("#wdEdit")) $("#wdEdit").onclick = () => { S.wdForm = r.id; render(); };
+  if ($("#wdCancel")) $("#wdCancel").onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "متأكد؟ يلغى الطلب"; return; } upd({status: "cancel", steps: [...(r.steps || []), wdStep("ألغى الطلب")]}, "انلغى الطلب"); };
+  if ($("#wdApS")) $("#wdApS").onclick = e => { const t = $("#wdAp").value.trim(); if (t.length < 10) return toast("اكتب أسباب التظلّم"); e.target.disabled = true; upd({status: "appeal", appeal: {text: t.slice(0, 1000), at: new Date().toISOString()}, steps: [...(r.steps || []), wdStep("قدّم تظلّماً")]}, "انرسل تظلّمك للإدارة العامة"); };
+  if ($("#wdPr")) $("#wdPr").onclick = () => wdPrint(r);
+  if ($("#wdNew")) $("#wdNew").onclick = () => { S.wdForm = true; render(); };
+}
+function wdStudentForm(box, old){
+  const st = S.myStudent || {}, F = old || {};
+  box.innerHTML = `<div class="card" id="wdF"><h2 style="margin-top:0">نموذج طلب انسحاب من الدبلوم التدريبي</h2>
+    <details class="item" style="display:block;padding:10px 12px;margin-bottom:10px" ${old ? "" : "open"}><summary style="cursor:pointer;font-weight:700">ملخص لائحة وسياسة الانسحاب (اقرأها قبل التقديم)</summary><ol style="margin:8px 0 0;padding-inline-start:20px;line-height:1.9">${WD_POLICY.map(x => `<li>${esc(x)}</li>`).join("")}</ol></details>
+    <h3 style="margin:10px 0 4px">أولاً: بياناتك</h3>
+    <div class="row" style="gap:10px;flex-wrap:wrap">
+      <label class="f" style="flex:2;min-width:220px">الاسم الرباعي<input type="text" id="wdN" maxlength="100" value="${esc(F.name || st.name || "")}"></label>
+      <label class="f" style="flex:1;min-width:140px">الرقم التدريبي<input type="text" value="${esc(S.myNum)}" disabled dir="ltr"></label>
+      <label class="f" style="flex:1;min-width:160px">رقم الهوية / الإقامة<input type="text" id="wdId" maxlength="10" inputmode="numeric" dir="ltr" value="${esc(F.nid || "")}"></label>
+      <label class="f" style="flex:1;min-width:160px">رقم الجوال المعتمد<input type="tel" id="wdPh" dir="ltr" placeholder="05xxxxxxxx" inputmode="numeric" value="${esc(F.phone ? "0" + String(F.phone).slice(3) : "")}"></label>
+      <label class="f" style="flex:2;min-width:200px">الدبلوم التدريبي<input type="text" id="wdP" maxlength="80" placeholder="مثال: دبلوم القانون" value="${esc(F.prog || "")}"></label>
+      <label class="f" style="flex:1;min-width:160px">الفصل / المستوى الحالي<input type="text" id="wdT" maxlength="40" placeholder="مثال: الفصل الثاني" value="${esc(F.term || "")}"></label>
+    </div>
+    <h3 style="margin:14px 0 4px">ثانياً: تفاصيل ومسوغات الطلب</h3>
+    <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center"><b>توقيت تقديم الطلب:</b>
+      <label class="row" style="gap:4px"><input type="radio" name="wdW" value="before" ${F.when === "before" ? "checked" : ""}>قبل بدء الفصل التدريبي</label>
+      <label class="row" style="gap:4px"><input type="radio" name="wdW" value="after" ${F.when === "after" ? "checked" : ""}>بعد بدء الفصل التدريبي</label></div>
+    <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center;margin-top:6px"><b>وجود ظرف قهري:</b>
+      <label class="row" style="gap:4px"><input type="radio" name="wdFm" value="0" ${F.force ? "" : "checked"}>لا</label>
+      <label class="row" style="gap:4px"><input type="radio" name="wdFm" value="1" ${F.force ? "checked" : ""}>نعم (يلزم إرفاق المستند الرسمي المؤيد للعذر)</label></div>
+    <label for="wdR" style="margin-top:8px">أسباب الانسحاب</label><textarea id="wdR" rows="3" maxlength="1500">${esc(F.reasons || "")}</textarea>
+    <label class="f" style="margin-top:8px">المرفقات (صور فقط، بحد أقصى 3: صورة الهوية، المستند المؤيد للعذر، إيصالات السداد)${old && old.nf ? ` · مرفق سابقاً ${old.nf}، والصور الجديدة تحل محلها` : ""}<input type="file" id="wdFl" accept="image/*" multiple></label>
+    <h3 style="margin:14px 0 4px">بيانات الحساب البنكي (في حال وجود استرداد مالي)</h3>
+    <p class="muted" style="margin:0 0 6px">تظهر للشؤون المالية والإدارة العامة فقط.</p>
+    <div class="row" style="gap:10px;flex-wrap:wrap">
+      <label class="f" style="flex:1;min-width:200px">اسم صاحب الحساب<input type="text" id="wdBh" maxlength="100"></label>
+      <label class="f" style="flex:1;min-width:240px">رقم الآيبان (IBAN)<input type="text" id="wdBi" maxlength="34" dir="ltr" placeholder="SA0000000000000000000000"></label>
+    </div>${old && old.bank ? `<p class="muted" style="margin:4px 0 0">الآيبان محفوظ من قبل. اتركه فاضي إذا ما تبي تغيّره.</p>` : ""}
+    <h3 style="margin:14px 0 4px">رابعاً: الإقرارات والتعهدات النظامية والمالية</h3>
+    <ol style="margin:0;padding-inline-start:20px;line-height:1.9">${WD_ACK.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+    <label class="row" style="gap:6px;margin-top:8px;align-items:flex-start"><input type="checkbox" id="wdAck"><b>أقر بكل ما سبق، وأن هذا الإقرار الإلكتروني يقوم مقام توقيعي على النموذج.</b></label>
+    <div class="row" style="margin-top:12px;gap:6px"><button class="btn pri" id="wdSend">${old ? "إعادة إرسال الطلب" : "إرسال الطلب للشؤون الأكاديمية"}</button><button class="btn" id="wdBack">رجوع</button></div></div>`;
+  $("#wdBack").onclick = () => { S.wdForm = null; render(); };
+  $("#wdSend").onclick = async e => {
+    const v = id => ($(id).value || "").trim(), when = (box.querySelector("[name=wdW]:checked") || {}).value, force = (box.querySelector("[name=wdFm]:checked") || {}).value === "1";
+    const name = v("#wdN"), nid = v("#wdId"), phone = normPhone(v("#wdPh")), prog = v("#wdP"), term = v("#wdT"), reasons = v("#wdR"), holder = v("#wdBh"), iban = v("#wdBi").replace(/\s+/g, "").toUpperCase(), files = [...$("#wdFl").files].slice(0, 3);
+    if (name.split(/\s+/).length < 3) return toast("اكتب اسمك الرباعي");
+    if (!/^[12]\d{9}$/.test(nid)) return toast("رقم الهوية أو الإقامة 10 أرقام");
+    if (!/^9665\d{8}$/.test(phone)) return toast("اكتب رقم جوال صحيح");
+    if (!prog || !term) return toast("اكتب الدبلوم والفصل الحالي");
+    if (!when) return toast("حدد توقيت تقديم الطلب: قبل بدء الفصل أو بعده");
+    if (reasons.length < 5) return toast("اكتب أسباب الانسحاب");
+    if (force && !files.length && !(old && old.nf)) return toast("أرفق المستند الرسمي المؤيد للظرف القهري");
+    if (iban && !wdIbanOk(iban)) return toast("رقم الآيبان يبدأ بـ SA وبعده 22 رقم");
+    if (iban && holder.length < 3) return toast("اكتب اسم صاحب الحساب");
+    if (!$("#wdAck").checked) return toast("ضع علامة الإقرار قبل الإرسال");
+    e.target.disabled = true; e.target.textContent = files.length ? "جاري ضغط المرفقات…" : "جاري الإرسال…";
+    try {
+      const id = old ? old.id : `wd-${S.myNum}-${uid()}${uid()}`.toLowerCase().replace(/[^a-z0-9-]/g, ""), now = new Date().toISOString();
+      const imgs = []; for (const f of files) imgs.push({name: f.name.slice(0, 80), img: await compressImage(f)});
+      const b = writeBatch(db);
+      const base = {name: name.slice(0, 100), nid, prog: prog.slice(0, 80), term: term.slice(0, 40), phone, when, force, reasons: reasons.slice(0, 1500), nf: imgs.length ? imgs.length : (old ? old.nf || 0 : 0), bank: !!iban || !!(old && old.bank), sub: now, ackAt: now};
+      if (old) b.set(ref("wdReqs/" + id), {...base, status: "acad", steps: [...(old.steps || []), wdStep("استكمل الطلب وأعاد إرساله")]}, {merge: true});
+      else b.set(ref("wdReqs/" + id), {...base, num: S.myNum, ack: true, at: now, status: "acad", steps: [wdStep("قدّم الطلب وأقر بالتعهدات")]});
+      if (iban) b.set(ref("wdBank/" + id), {num: S.myNum, holder: holder.slice(0, 100), iban});
+      imgs.forEach((x, k) => b.set(ref(`wdFiles/${id}_${k}`), {num: S.myNum, rid: id, name: x.name, img: x.img}));
+      if (old && imgs.length) for (let k = imgs.length; k < (Number(old.nf) || 0); k++) b.delete(ref(`wdFiles/${id}_${k}`));   // only the old ones that exist: a delete of a missing document is refused
+      await b.commit();
+      S.wdForm = null; toast(`انرسل طلبك برقم ${wdRef({id, at: now})} · يوصلك القرار هنا`); render();
+    } catch (x) { e.target.disabled = false; e.target.textContent = "إرسال"; handleWriteErr(x); }
+  };
+}
+
+/* ===== الإدارات ===== */
+function wdMineToDo(){
+  const L = S.wd || [], r = S.adminRole;
+  return L.filter(x => r === "academic" ? x.status === "acad" : r === "finance" ? x.status === "fin" || (x.status === "approved" && Number((x.refund || {}).amount) > 0) : r === "admin" ? ["admin", "appeal"].includes(x.status) : false);
+}
+const wdBadge = () => { const n = wdMineToDo().length; return n ? ` (${n})` : ""; };
+function wdFinCalc(r){
+  const acc = (S.finAcc || {})[r.num]; if (!acc) return null;
+  const s = accStatus(acc, paysOf(r.num)), paid = Math.round((s.net - s.remaining + s.credit) * 100) / 100;
+  return {fees: s.net, paid, due: s.overdue, rest: Math.max(0, Math.round((s.remaining - s.overdue) * 100) / 100)};
+}
+function wdTab(el){
+  if (SEES_FIN()) ensureFin();
+  const role = S.adminRole, all = (S.wd || []).slice().sort((a, b) => (b.sub || b.at || "").localeCompare(a.sub || a.at || ""));
+  const todo = wdMineToDo(), f = S.wdF || (todo.length ? "todo" : "open");
+  const L = f === "todo" ? todo : f === "open" ? all.filter(r => WD_OPEN.includes(r.status)) : f === "done" ? all.filter(r => ["approved", "refunded"].includes(r.status)) : f === "rej" ? all.filter(r => ["rejected", "final", "cancel"].includes(r.status)) : all;
+  const tabs = [["todo", "بانتظاري", todo.length], ["open", "قيد الإجراء", all.filter(r => WD_OPEN.includes(r.status)).length], ["done", "المعتمدة", all.filter(r => ["approved", "refunded"].includes(r.status)).length], ["rej", "المرفوضة والملغاة", all.filter(r => ["rejected", "final", "cancel"].includes(r.status)).length], ["all", "الكل", all.length]];
+  el.innerHTML = `<div class="card"><h2 style="margin-top:0">طلبات الانسحاب من الدبلوم</h2><p class="muted" style="margin:0 0 8px">المسار حسب اللائحة: الشؤون الأكاديمية ← الشؤون المالية (المخالصة) ← الإدارة العامة (القرار) ← المالية (صرف الاسترداد خلال 14 يوم عمل). مدة البت 5 أيام عمل.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${tabs.map(([k, v, n]) => `<button class="btn sm ${f === k ? "pri" : ""}" data-wdf="${k}">${v} (${n})</button>`).join("")}</div></div>
+  <div class="list">${L.map(r => wdCard(r, role)).join("") || `<div class="card empty">ما فيه طلبات هنا.</div>`}</div>`;
+  el.querySelectorAll("[data-wdf]").forEach(b => b.onclick = () => { S.wdF = b.dataset.wdf; render(); });
+  wdBind(el, all);
+}
+function wdCard(r, role){
+  const fin = r.fin || {}, dec = r.decision || {}, rf = r.refund || {}, open = S.wdOpen === r.id, calc = fin.fees != null ? fin : (SEES_FIN() ? wdFinCalc(r) : null);
+  const acadAct = (role === "academic" || role === "admin") && r.status === "acad" && !RO();
+  const finAct = SEES_FIN() && r.status === "fin" && !RO();
+  const admAct = role === "admin" && ["admin", "appeal"].includes(r.status) && !RO();
+  const payAct = SEES_FIN() && r.status === "approved" && Number(rf.amount) > 0 && !rf.paidAt && !RO();
+  const sugg = r.force ? 0 : r.when === "before" ? (calc ? calc.paid : 0) : 0;
+  return `<div class="card" style="margin:0 0 10px">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><div><b>${esc(r.name)}</b> <span class="muted">${esc(r.num)} · ${esc(r.prog || "")} · ${esc(r.term || "")} · <span dir="ltr">${esc(wdRef(r))}</span></span></div>
+      <div class="row" style="gap:6px">${wdSla(r)}<span class="pill ${WD_PILL[r.status] || ""}">${esc(WD_ST[r.status] || r.status)}</span></div></div>
+    <div class="muted" style="margin-top:4px">${r.when === "before" ? "قبل بدء الفصل" : "بعد بدء الفصل"}${r.force ? " · ظرف قهري" : ""} · قُدّم ${esc(fmtIso(r.at))}${r.sub && r.sub !== r.at ? ` · أعيد ${esc(fmtIso(r.sub))}` : ""}</div>
+    <p style="margin:6px 0;white-space:pre-wrap">${esc(r.reasons || "")}</p>
+    ${r.appeal ? `<div class="notice" style="margin:6px 0"><b>التظلّم:</b> ${esc(r.appeal.text)}</div>` : ""}
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-wdo="${esc(r.id)}">${open ? "إخفاء التفاصيل" : "التفاصيل والإجراء"}</button><button class="btn sm" data-wdp="${esc(r.id)}">طباعة النموذج</button>${r.phone ? `<a class="btn sm gold" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${esc(r.phone)}?text=${encodeURIComponent(`السلام عليكم ${r.name}، بخصوص طلب الانسحاب رقم ${wdRef(r)}:`)}">واتساب</a>` : ""}</div>
+    ${open ? `<div style="margin-top:10px;border-top:1px solid var(--line,#e3e3e3);padding-top:10px">
+      <table class="tbl" style="width:100%"><tbody>
+        <tr><td style="width:30%">رقم الهوية / الإقامة</td><td dir="ltr" style="text-align:right">${esc(r.nid || "")}</td></tr>
+        <tr><td>الجوال</td><td dir="ltr" style="text-align:right">${esc(r.phone ? "0" + String(r.phone).slice(3) : "")}</td></tr>
+        <tr><td>المرفقات</td><td>${r.nf ? `${r.nf} صورة ${role !== "finance" ? `<button class="btn sm" data-wdfl="${esc(r.id)}">عرض</button>` : ""}<div id="wdfl-${esc(r.id)}"></div>` : "لا يوجد"}</td></tr>
+        ${SEES_FIN() ? `<tr><td>الحساب البنكي</td><td>${r.bank ? `<button class="btn sm" data-wdb="${esc(r.id)}">عرض الآيبان</button> <span id="wdb-${esc(r.id)}"></span>` : "لم يُدخل"}</td></tr>` : ""}
+      </tbody></table>
+      ${calc ? `<h3 style="margin:10px 0 4px">بيان المخالصة والمستحقات المالية${fin.fees != null ? "" : " (محسوب الآن من حساب المتدرب)"}</h3><table class="tbl" style="width:100%"><thead><tr><th>إجمالي رسوم الفصل</th><th>إجمالي المبالغ المسددة</th><th>المتأخرات المستحقة (حل أجلها)</th><th>المتبقي (لم يحل أجله)</th></tr></thead><tbody><tr><td>${SAR(calc.fees)}</td><td>${SAR(calc.paid)}</td><td><b>${SAR(calc.due)}</b></td><td>${SAR(calc.rest)}</td></tr></tbody></table>` : SEES_FIN() ? `<p class="muted">ما فيه حساب مالي لهذا المتدرب في البوابة، فعبّ الأرقام يدوياً.</p>` : ""}
+      ${fin.stance ? `<p style="margin:6px 0"><b>الموقف المالي:</b> ${esc(WD_FIN_ST[fin.stance])} · <b>مبلغ الاسترداد المقترح:</b> ${SAR(fin.refund)}${fin.note ? ` · ${esc(fin.note)}` : ""}</p>` : ""}
+      ${dec.at ? `<p style="margin:6px 0"><b>قرار الإدارة:</b> ${esc(dec.ok ? "اعتماد الانسحاب" : "رفض الطلب")}${dec.reason ? ` · السبب: ${esc(dec.reason)}` : ""}${r.sched && r.sched !== "na" ? ` · الجدولة: ${esc(WD_SCHED[r.sched])}` : ""} · ${esc(fmtIso(dec.at))}</p>` : ""}
+      ${Number(rf.amount) > 0 ? `<p style="margin:6px 0"><b>الاسترداد المعتمد:</b> ${SAR(rf.amount)} · آخر موعد للصرف ${esc(bothDates(rf.due || ""))}${rf.paidAt ? ` · صُرف ${esc(bothDates(rf.paidAt))}${rf.ref ? " · مرجع " + esc(rf.ref) : ""}` : ""}</p>` : ""}
+      <div class="muted" style="font-size:12px;margin:8px 0">${(r.steps || []).map(s => `${esc(wdWho(s.role))}: ${esc(s.act)}${s.note ? ` («${esc(s.note)}»)` : ""} · ${esc(fmtIso(s.at))}`).join("<br>")}</div>
+      ${acadAct ? `<div class="card" style="margin:8px 0;background:var(--soft,#f6f8f6)"><b>الشؤون الأكاديمية: مراجعة الوضع الأكاديمي</b>
+        <div class="row" style="gap:12px;margin:6px 0;flex-wrap:wrap"><span>تأكيد توقيت الطلب:</span><label class="row" style="gap:4px"><input type="radio" name="wdw-${esc(r.id)}" value="before" ${r.when === "before" ? "checked" : ""}>قبل بدء الفصل</label><label class="row" style="gap:4px"><input type="radio" name="wdw-${esc(r.id)}" value="after" ${r.when !== "before" ? "checked" : ""}>بعد بدء الفصل</label></div>
+        <textarea id="wda-${esc(r.id)}" rows="2" maxlength="400" placeholder="ملاحظة (القيد، الغياب، المقررات المنجزة). وإذا بترجعه للمتدرب: اكتب وش الناقص"></textarea>
+        <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm pri" data-wda="${esc(r.id)}:fin">القيد سليم، تحويل للمالية</button><button class="btn sm" data-wda="${esc(r.id)}:returned">إرجاع للمتدرب لاستكمال النواقص</button></div></div>` : ""}
+      ${finAct ? `<div class="card" style="margin:8px 0;background:var(--soft,#f6f8f6)"><b>الشؤون المالية: المخالصة</b>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">
+          <label class="f" style="flex:1;min-width:130px">رسوم الفصل<input type="number" step="0.01" id="wdf1-${esc(r.id)}" value="${calc ? calc.fees : ""}"></label>
+          <label class="f" style="flex:1;min-width:130px">المسدد<input type="number" step="0.01" id="wdf2-${esc(r.id)}" value="${calc ? calc.paid : ""}"></label>
+          <label class="f" style="flex:1;min-width:130px">المتأخرات (حل أجلها)<input type="number" step="0.01" id="wdf3-${esc(r.id)}" value="${calc ? calc.due : ""}"></label>
+          <label class="f" style="flex:1;min-width:130px">المتبقي (لم يحل)<input type="number" step="0.01" id="wdf4-${esc(r.id)}" value="${calc ? calc.rest : ""}"></label></div>
+        <label class="f" style="margin-top:6px">الموقف المالي<select id="wdfs-${esc(r.id)}">${Object.entries(WD_FIN_ST).map(([k, v]) => `<option value="${k}" ${(calc && calc.due > 0 ? "late" : "none") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+        <label class="f" style="margin-top:6px">مبلغ الاسترداد المقترح<input type="number" step="0.01" min="0" id="wdfr-${esc(r.id)}" value="${sugg}"></label>
+        <p class="muted" style="margin:4px 0">${r.force ? "ظرف قهري: الأصل تحويل المدفوع عن الفصل الجاري إلى رصيد دائن (لا استرداد نقدي) إذا وافقت الإدارة." : r.when === "before" ? "قبل بدء الفصل: يُسترد المدفوع عن رسوم الفصل بعد خصم رسوم التسجيل المقررة في العقد (إن وجدت). اخصمها من الرقم أعلاه." : "بعد بدء الفصل: لا تُسترد رسوم الفصل الجاري."} وإذا ألغى المعهد البرنامج: يُسترد كامل المبلغ بما فيه رسوم التسجيل.</p>
+        <textarea id="wdfn-${esc(r.id)}" rows="2" maxlength="400" placeholder="ملاحظة للإدارة (اختياري)"></textarea>
+        <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm pri" data-wdfa="${esc(r.id)}:admin">رفع للإدارة العامة</button><button class="btn sm" data-wdfa="${esc(r.id)}:acad">إرجاع للشؤون الأكاديمية</button></div></div>` : ""}
+      ${admAct ? `<div class="card" style="margin:8px 0;background:var(--soft,#f6f8f6)"><b>الإدارة العامة: القرار${r.status === "appeal" ? " على التظلّم" : ""}</b>
+        ${fin.stance === "late" ? `<label class="f" style="margin-top:6px">موافقة الإدارة على جدولة المتأخرات<select id="wds-${esc(r.id)}">${Object.entries(WD_SCHED).filter(([k]) => k !== "na").map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>` : ""}
+        <label class="f" style="margin-top:6px">مبلغ الاسترداد المعتمد<input type="number" step="0.01" min="0" id="wdr-${esc(r.id)}" value="${Number(fin.refund) || 0}"></label>
+        <textarea id="wdd-${esc(r.id)}" rows="2" maxlength="400" placeholder="سبب الرفض (إلزامي عند الرفض، ويظهر للمتدرب)"></textarea>
+        <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm pri" data-wdd="${esc(r.id)}:ok">اعتماد الانسحاب</button><button class="btn sm danger" data-wdd="${esc(r.id)}:no">${r.status === "appeal" ? "رفض التظلّم" : "رفض الطلب"}</button>${r.status === "admin" ? `<button class="btn sm" data-wdd="${esc(r.id)}:back">إرجاع للمالية</button>` : ""}</div></div>` : ""}
+      ${payAct ? `<div class="card" style="margin:8px 0;background:var(--soft,#f6f8f6)"><b>صرف الاسترداد: ${SAR(rf.amount)}</b> <span class="muted">قبل ${esc(bothDates(rf.due || ""))} (${wdDays(dec.at)} من 14 يوم عمل)</span>
+        <div class="row" style="gap:6px;margin-top:6px"><input type="text" id="wdpr-${esc(r.id)}" maxlength="60" placeholder="رقم الحوالة أو المرجع" class="grow"><button class="btn sm pri" data-wdpay="${esc(r.id)}">تم الصرف</button></div></div>` : ""}
+    </div>` : ""}
+  </div>`;
+}
+function wdBind(el, all){
+  const get = id => all.find(x => x.id === id);
+  const save = async (r, patch, msg, log) => { try { await setDoc(ref("wdReqs/" + r.id), patch, {merge: true}); toast(msg); if (log) logAction("طلب انسحاب: " + log, `${r.name} · ${r.num} · ${wdRef(r)}`); } catch (e) { handleWriteErr(e); } };
+  el.querySelectorAll("[data-wdo]").forEach(b => b.onclick = () => { S.wdOpen = S.wdOpen === b.dataset.wdo ? null : b.dataset.wdo; render(); });
+  el.querySelectorAll("[data-wdp]").forEach(b => b.onclick = () => wdPrint(get(b.dataset.wdp)));
+  el.querySelectorAll("[data-wdfl]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.wdfl, box = $("#wdfl-" + id); b.disabled = true;
+    try { const sn = await getDocs(query(collection(db, "wdFiles"), where("rid", "==", id))); box.innerHTML = sn.docs.map(d => d.data()).map(x => `<a href="${esc(x.img)}" target="_blank" rel="noopener" style="display:inline-block;margin:4px"><img src="${esc(x.img)}" alt="${esc(x.name)}" style="max-height:90px;border:1px solid #ddd;border-radius:6px"></a>`).join("") || "ما لقيت المرفقات"; }
+    catch (e) { b.disabled = false; handleWriteErr(e); }
+  });
+  el.querySelectorAll("[data-wdb]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.wdb; b.disabled = true;
+    try { const sn = await getDoc(ref("wdBank/" + id)); const x = sn.exists() ? sn.data() : {}; $("#wdb-" + id).innerHTML = x.iban ? `<span dir="ltr">${esc(x.iban)}</span> · ${esc(x.holder || "")}` : "ما فيه بيانات"; logAction("عرض آيبان طلب انسحاب", `${(get(id) || {}).name || ""} · ${id}`); }
+    catch (e) { b.disabled = false; handleWriteErr(e); }
+  });
+  el.querySelectorAll("[data-wda]").forEach(b => b.onclick = () => {
+    const [id, to] = b.dataset.wda.split(":"), r = get(id), note = ($("#wda-" + id).value || "").trim(), when = (el.querySelector(`[name="wdw-${id}"]:checked`) || {}).value || r.when;
+    if (to === "returned" && note.length < 5) return toast("اكتب للمتدرب وش الناقص");
+    b.disabled = true;
+    save(r, {status: to, when, acad: {note: note.slice(0, 400), at: new Date().toISOString()}, steps: [...(r.steps || []), wdStep(to === "fin" ? "راجعت الوضع الأكاديمي وحوّلت الطلب للمالية" : "أعادت الطلب للمتدرب لاستكمال النواقص", note)]}, to === "fin" ? "تحوّل للمالية" : "رجع للمتدرب", to === "fin" ? "تحويل للمالية" : "إرجاع للمتدرب");
+  });
+  el.querySelectorAll("[data-wdfa]").forEach(b => b.onclick = () => {
+    const [id, to] = b.dataset.wdfa.split(":"), r = get(id), n = k => Math.round((Number($(`#wdf${k}-${id}`).value) || 0) * 100) / 100, note = ($("#wdfn-" + id).value || "").trim();
+    if (to === "acad" && note.length < 5) return toast("اكتب سبب الإرجاع");
+    const fin = {fees: n(1), paid: n(2), due: n(3), rest: n(4), stance: $("#wdfs-" + id).value, refund: Math.max(0, Math.round((Number($("#wdfr-" + id).value) || 0) * 100) / 100), note: note.slice(0, 400), at: new Date().toISOString()};
+    if (fin.stance === "none" && fin.due > 0) return toast("فيه متأخرات مستحقة، فاختر الموقف المناسب");
+    b.disabled = true;
+    save(r, {status: to, fin, steps: [...(r.steps || []), wdStep(to === "admin" ? `عبّت المخالصة (${WD_FIN_ST[fin.stance]}) ورفعت الطلب للإدارة العامة` : "أعادت الطلب للشؤون الأكاديمية", note)]}, to === "admin" ? "انرفع للإدارة العامة" : "رجع للشؤون الأكاديمية", to === "admin" ? "رفع للإدارة بعد المخالصة" : "إرجاع للشؤون الأكاديمية");
+  });
+  el.querySelectorAll("[data-wdd]").forEach(b => b.onclick = async () => {
+    const [id, act] = b.dataset.wdd.split(":"), r = get(id), reason = ($("#wdd-" + id).value || "").trim(), now = new Date().toISOString(), fin = r.fin || {};
+    if (act === "back") { b.disabled = true; return save(r, {status: "fin", steps: [...(r.steps || []), wdStep("أعادت الطلب للمالية", reason)]}, "رجع للمالية", "إرجاع للمالية"); }
+    if (act === "no") {
+      if (reason.length < 5) return toast("اكتب سبب الرفض، يظهر للمتدرب");
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد من الرفض؟"; return; }
+      b.disabled = true;
+      return save(r, {status: r.status === "appeal" ? "final" : "rejected", decision: {ok: false, reason: reason.slice(0, 400), at: now, by: S.adminRole}, ...(r.status === "appeal" ? {appeal: {...r.appeal, result: "رُفض", at2: now}} : {}), steps: [...(r.steps || []), wdStep(r.status === "appeal" ? "رفضت التظلّم" : "رفضت الطلب", reason)]}, "انرفض وظهر السبب للمتدرب", r.status === "appeal" ? "رفض التظلّم" : "رفض");
+    }
+    const sched = fin.stance === "late" ? ($("#wds-" + id) || {}).value || "no" : "na";
+    if (fin.stance === "late" && sched !== "ok") return toast("فيه متأخرات: يا توافق على الجدولة، يا ترفض الطلب (اللائحة: لا يعتمد طلب دون سداد أو جدولة)");
+    if (!fin.stance && r.status !== "appeal") return toast("المخالصة المالية ما تعبّت للحين");
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟ يعتمد الانسحاب"; return; }
+    b.disabled = true;
+    const amount = Math.max(0, Math.round((Number($("#wdr-" + id).value) || 0) * 100) / 100);
+    const patch = {status: amount > 0 ? "approved" : "refunded", sched, decision: {ok: true, reason: reason.slice(0, 400), at: now, by: S.adminRole}, refund: {amount, due: amount > 0 ? wdAdd(today(), 14) : ""}, ...(r.status === "appeal" ? {appeal: {...r.appeal, result: "قُبل", at2: now}} : {}),
+      steps: [...(r.steps || []), wdStep(`اعتمدت الانسحاب${sched === "ok" ? " مع الموافقة على جدولة المتأخرات" : ""}${amount > 0 ? ` واسترداد ${SAR(amount)}` : ""}`, reason)]};
+    try {
+      const bt = writeBatch(db);
+      bt.set(ref("wdReqs/" + id), patch, {merge: true});
+      bt.set(ref("students/" + r.num), {withdrawn: true, withdrawnAt: today(), wdRef: wdRef(r)}, {merge: true});
+      await bt.commit(); logAction("طلب انسحاب: اعتماد", `${r.name} · ${r.num} · ${wdRef(r)}${amount ? " · استرداد " + SAR(amount) : ""}`);
+      toast("اعتُمد الانسحاب، وتحدث سجل المتدرب. إيقاف دخوله للبوابة من تبويب الطلاب متى ما تبي");
+    } catch (e) { b.disabled = false; handleWriteErr(e); }
+  });
+  el.querySelectorAll("[data-wdpay]").forEach(b => b.onclick = () => {
+    const id = b.dataset.wdpay, r = get(id), refNo = ($("#wdpr-" + id).value || "").trim();
+    if (refNo.length < 3) return toast("اكتب رقم الحوالة أو المرجع");
+    b.disabled = true;
+    save(r, {status: "refunded", refund: {...(r.refund || {}), paidAt: today(), ref: refNo.slice(0, 60)}, steps: [...(r.steps || []), wdStep(`صرفت الاسترداد ${SAR((r.refund || {}).amount)}`, refNo)]}, "تم تسجيل صرف الاسترداد", "صرف الاسترداد");
+  });
+}
+
+function wdFinCard(el){
+  if (!el) return; const L = wdMineToDo();
+  if (!L.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="card"><h2 style="margin:0">طلبات انسحاب بانتظار المالية (${L.length})</h2><p class="muted" style="margin:6px 0 0">مخالصة قبل رفعها للإدارة العامة، أو صرف استرداد معتمد خلال 14 يوم عمل.</p></div><div class="list">${L.map(r => wdCard(r, "finance")).join("")}</div>`;
+  wdBind(el, S.wd || []);
+}
+/* ===== النموذج المطبوع: نفس أقسام النموذج الورقي ===== */
+async function wdPrint(r){
+  if (!r) return;
+  await Promise.all([["public/stamp", x => { S.stamp = x; }], ["sigs/director", x => { S.sigs.director = x; }]].filter(([p]) => p === "public/stamp" ? S.stamp === undefined : (S.sigs || {}).director === undefined)
+    .map(([p, set]) => getDoc(ref(p)).then(x => set(x.exists() ? x.data().img || "" : "")).catch(() => set(""))));
+  const fin = r.fin || {}, dec = r.decision || {}, rf = r.refund || {}, ok = ["approved", "refunded"].includes(r.status);
+  const box = on => on ? "☒" : "☐", row = (a, b, c, d) => `<tr><td class="n" style="width:22%"><b>${a}</b></td><td class="n">${b}</td>${c !== undefined ? `<td class="n" style="width:22%"><b>${c}</b></td><td class="n">${d}</td>` : ""}</tr>`;
+  const p1 = `<h1>نموذج طلب انسحاب من الدبلوم التدريبي</h1><div class="info"><div><b>رقم الطلب:</b> <span dir="ltr">${esc(wdRef(r))}</span></div><div><b>تاريخ الاستلام:</b> ${esc(bothDates(String(r.sub || r.at || "").slice(0, 10)))}</div></div>
+    <h2>أولاً: البيانات الأساسية للمتدرب / المتدربة</h2><table><tbody>${row("الاسم الرباعي", esc(r.name), "الرقم التدريبي", `<span dir="ltr">${esc(r.num)}</span>`)}${row("رقم الهوية / الإقامة", `<span dir="ltr">${esc(r.nid || "")}</span>`, "رقم الجوال المعتمد", `<span dir="ltr">${esc(r.phone ? "0" + String(r.phone).slice(3) : "")}</span>`)}${row("الدبلوم التدريبي", esc(r.prog || ""), "الفصل / المستوى الحالي", esc(r.term || ""))}</tbody></table>
+    <h2>ثانياً: تفاصيل ومسوغات طلب الانسحاب</h2><table><tbody>${row("توقيت تقديم الطلب", `${box(r.when === "before")} قبل بدء الفصل التدريبي &nbsp;&nbsp; ${box(r.when !== "before")} بعد بدء الفصل التدريبي`)}${row("وجود ظرف قهري", `${box(!r.force)} لا &nbsp;&nbsp; ${box(r.force)} نعم`)}${row("أسباب الانسحاب", `<span style="white-space:pre-wrap">${esc(r.reasons || "")}</span>`)}${row("المرفقات المقدمة", r.nf ? `${r.nf} صورة مرفوعة في البوابة` : "لا يوجد")}</tbody></table>
+    <h2>ثالثاً: بيان المخالصة والمستحقات المالية</h2><table><thead><tr><th>إجمالي رسوم الفصل</th><th>إجمالي المبالغ المسددة</th><th>المتأخرات المستحقة (حل أجلها)</th><th>المتبقي (لم يحل أجله)</th></tr></thead><tbody><tr><td>${fin.fees != null ? SAR(fin.fees) : ""}</td><td>${fin.paid != null ? SAR(fin.paid) : ""}</td><td>${fin.due != null ? SAR(fin.due) : ""}</td><td>${fin.rest != null ? SAR(fin.rest) : ""}</td></tr></tbody></table>
+    <h2>رابعاً: الإقرارات والتعهدات النظامية والمالية</h2><ol style="margin:0;padding-inline-start:18px;line-height:1.75;font-size:11.5px">${WD_ACK.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+    <table style="margin-top:8px"><tbody>${row("بيانات الحساب البنكي", r.bank ? "مسجلة في البوابة (تطّلع عليها المالية فقط)" : "لم تُدخل")}${row("إقرار المتدرب", `أقر إلكترونياً عبر بوابة المتدرب بتاريخ ${esc(fmtIso(r.ackAt || r.at))}، ويقوم مقام التوقيع`)}</tbody></table>`;
+  const p2 = `<h2>خامساً: الاعتماد والإجراءات الرسمية (للاستخدام الإداري بالمعهد)</h2><table><tbody>
+    ${row("رقم قيد الطلب", `<span dir="ltr">${esc(wdRef(r))}</span>`, "تاريخ استلام الطلب", esc(bothDates(String(r.sub || r.at || "").slice(0, 10))))}
+    ${row("الموقف المالي", Object.entries(WD_FIN_ST).map(([k, v]) => `${box(fin.stance === k)} ${v.replace(" (تُرفع لموافقة الإدارة على الجدولة)", "")}`).join(" &nbsp; "))}
+    ${row("موافقة الإدارة على الجدولة", Object.entries(WD_SCHED).map(([k, v]) => `${box((r.sched || (dec.at ? "na" : "")) === k)} ${v}`).join(" &nbsp; "))}
+    ${row("مبلغ المسدد / المجدول", fin.paid != null ? SAR(fin.paid) : "", "قرار إدارة المعهد", dec.at ? `${box(dec.ok)} اعتماد الانسحاب &nbsp; ${box(!dec.ok)} رفض الطلب${!dec.ok && dec.reason ? ` (السبب: ${esc(dec.reason)})` : ""}` : "")}
+    ${row("مبلغ الاسترداد المعتمد", ok ? SAR(rf.amount || 0) : "", "تاريخ تحديث النظام", dec.at ? esc(bothDates(String(dec.at).slice(0, 10))) : "")}
+    ${rf.paidAt ? row("صرف الاسترداد", `${esc(bothDates(rf.paidAt))} · مرجع ${esc(rf.ref || "")}`) : ""}
+    </tbody></table>
+    <h2>مسار الطلب في البوابة</h2><table><thead><tr><th>الجهة</th><th>الإجراء</th><th>الملاحظة</th><th>التاريخ</th></tr></thead><tbody>${(r.steps || []).map(s => `<tr><td>${esc(wdWho(s.role))}</td><td class="n">${esc(s.act)}</td><td class="n">${esc(s.role === "finance" ? "" : s.note || "")}</td><td>${esc(fmtIso(s.at))}</td></tr>`).join("")}</tbody></table>
+    <div class="sig" style="grid-template-columns:repeat(3,1fr);margin-top:30px">${sigSlot("الشؤون الأكاديمية", "")}${sigSlot("الشؤون المالية", "")}${sigSlot("اعتماد مدير المعهد", dec.at ? "director" : "", ok)}</div>
+    <p style="font-size:10.5px;color:#666;margin-top:14px">يحق للمتدرب التظلم كتابياً لدى مدير المعهد خلال (10) أيام عمل من تاريخ إبلاغه بالقرار، ولا يخل ذلك بحقه في التقدم إلى الإدارة العامة للتدريب الأهلي بالمؤسسة العامة للتدريب التقني والمهني.</p>`;
+  printFrame(`طلب انسحاب ${wdRef(r)}`, [{html: p1}, {html: p2}], false, "الشؤون الأكاديمية");
+}
+
 function adminExcuses(el){
   const f = S.excFilter || "pending";
   const list = (S.excuses || []).filter(x => f === "all" || x.status === f).sort((a, b) => (b.at || "").localeCompare(a.at || ""));
@@ -8652,7 +8968,7 @@ async function setDisabled(coll, id, on, name){
 /* ---------- backup ---------- */
 const ALL_COLLS = ["studentDocs", "grads", "public", "ann", "trainers", "groups", "students", "secrets", "studentSecrets", "att", "grades", "results", "joins", "excuses", "warnings", "evals", "certs", "idcards", "archives", "logs", "surveys", "fin", "finAccounts", "payments", "salaryPays", "expenses", "commPays", "finClear", "receipts", "courses", "finReqs", "sigs", "signReqs", "signFiles", "waivers", "acReqs", "memos", "live",
   "exams", "examQs", "examKeys", "examSubs", "msgs", "msgReads", "tasks", "taskFiles", "weekly", "trMsgs", "staffReqs", "staffReqFiles", "camp", "campLab", "labCfg", "studentDocs",
-  "hrStaff", "hrAtt", "hrLeaves", "hrNotices", "hrCfg", "hrPayroll", "coffeePub", "coffeeReqs", "tickets", "meetings", "guides", "mailBook"];
+  "hrStaff", "hrAtt", "hrLeaves", "hrNotices", "hrCfg", "hrPayroll", "coffeePub", "coffeeReqs", "tickets", "meetings", "guides", "mailBook", "wdReqs", "wdBank", "wdFiles"];
 // kept in the backup for the record, but brought back only by the people who wrote them (their own security rules)
 const NO_RESTORE = ["tickets", "logs", "weekly", "msgReads", "tasks", "taskFiles", "trMsgs", "staffReqs", "staffReqFiles", "examSubs", "coffeeReqs"];
 const APPEND_ONLY = ["payments", "expenses", "commPays"];   // money records are never deleted or rewritten: a restore only brings back missing ones
@@ -9428,6 +9744,7 @@ function cmdToday(risk, cash, anom){
     if (need.length) it.push({w: 65, i: "📚", x: `${need.length} مقرر خلص وما انرفعت درجاته: ${need.slice(0, 3).map(g => `${g.course} (${tName(g.trainerId)})`).join("، ")}`, g: go("grades", null)});
     const wa = absAlerts().alerts.filter(alertWaiting).length; if (wa) it.push({w: 75, i: "⚠️", x: `${wa} طالب وصل نسبة غياب تستوجب إنذار وما صدر له`, g: go("follow", null)}); }
   const rq = (S.aReqs || []).filter(r => r.status === "new").length; if (rq) it.push({w: 55, i: "💬", x: `${rq} طلب طالب ما انرد عليه`, g: go("areqs", null)});
+  const wq = wdMineToDo().length; if (wq) it.push({w: 57, i: "🚪", x: `${wq} طلب انسحاب بانتظار قرارك`, g: go("wd", null)});
   const ex = (S.excuses || []).filter(x => x.status === "pending").length; if (ex) it.push({w: 45, i: "🩺", x: `${ex} عذر غياب ينتظر قرار`, g: go("excuses", null)});
   const tk = (S.tasks || []).filter(t => t.status !== "done" && t.due && t.due < today()).length; if (tk) it.push({w: 50, i: "📋", x: `${tk} مهمة تجاوزت موعدها`, g: go("tasks", null)});
   const ap = (S.apps || []).filter(a => a.status === "new").length; if (ap) it.push({w: 58, i: "🧾", x: `${ap} طلب التحاق جديد ما انتواصل معه`, g: go("adm", null)});
