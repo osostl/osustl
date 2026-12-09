@@ -928,7 +928,7 @@ function startData(){
   S.loaded = {trainers: false, groups: false};
   S._secOK = S._fcOK = false;
   pubLive();
-  if (S.role === "admin" && MAILONLY()) { S.loaded = {trainers: true, groups: true}; watchStaffLock(); watchTrain(); S.mail = null; mailSubs(); watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr();
+  if (S.role === "admin" && MAILONLY()) { S.loaded = {trainers: true, groups: true}; watchStaffLock(); watchTrain(); watchSeal(); S.mail = null; mailSubs(); watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr();
     S.subs.push(onSnapshot(collection(db, "trainers"), snap => { S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()}); if (isChatTab() && $("#mmList")) memoPaint(); }, () => {}));
     return; }
   const annDocs = S.role === "admin" ? ["trainers", "students"] : S.role === "trainer" ? ["trainers"] : ["students"];
@@ -936,7 +936,7 @@ function startData(){
   annDocs.forEach(k => S.subs.push(onSnapshot(ref("ann/" + k), snap => { S.ann[k] = (snap.exists() && snap.data().items) || []; renderAnn(); }, () => {})));
   sub(collection(db, "trainers"), snap => {
     S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()});
-    if (S.role === "trainer") { const t = Object.values(S.trainers).find(t => t.uid === S.authUser.uid); S.me = t ? t.id : null; if (S.me) { watchMsgs(); watchTrMsgs(); watchStaffReqs(); watchMemos(); watchTickets(); watchCorr(); if (!S.mail && trMe()) mailSubs(); } }
+    if (S.role === "trainer") { const t = Object.values(S.trainers).find(t => t.uid === S.authUser.uid); S.me = t ? t.id : null; if (S.me) { watchMsgs(); watchTrMsgs(); watchStaffReqs(); watchTrain(); watchSeal(); watchMemos(); watchTickets(); watchCorr(); if (!S.mail && trMe()) mailSubs(); } }
     S.loaded.trainers = true; afterData();
   });
   if (S.role === "student") {
@@ -954,7 +954,7 @@ function startData(){
     // emergency lock: a session that signed in before its role's lock time leaves at once
     watchStaffLock(); watchMsgs(); watchTasks(); watchTrMsgs(); watchStaffReqs(); watchDevPend();
     if (!RO()) { S.mail = null; mailSubs(); }
-    watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr(); watchTrain();
+    watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr(); watchTrain(); watchSeal();
     if (["admin", "academic"].includes(S.adminRole)) S.subs.push(onSnapshot(collection(db, "attReqs"), snap => { S.attReqs = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
     if (!MAILONLY()) S.subs.push(onSnapshot(collection(db, "wdReqs"), snap => { S.wd = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
     if (!FIN()) S.subs.push(onSnapshot(collection(db, "acReqs"), snap => { S.aReqs = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
@@ -4095,6 +4095,7 @@ function renderTrainer(app){
   if (!t) { app.innerHTML = `<div class="notice err">هذا الحساب غير مربوط بمدرب. تواصل مع الشؤون الأكاديمية.</div>`; return; }
   if (!S.tGroup && S.trmOpen) return trainerMsgs(app);
   if (!S.tGroup && S.sreqOpen) { app.innerHTML = `<div id="srBox"></div>`; return staffReqsView($("#srBox"), true); }
+  if (!S.tGroup && S.trOpenT) { app.innerHTML = `<div class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;align-items:center"><b>🎓 مساري التدريبي</b><button class="btn sm" id="ttBack">→ رجوع</button></div></div><div id="ttBox"></div>`; $("#ttBack").onclick = () => { S.trOpenT = false; S._trO = null; S._trTesting = false; clearInterval(S._trTick); render(); }; return trainTab($("#ttBox")); }
   if (!S.tGroup && S.trChat) {
     app.innerHTML = `<div class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;align-items:center"><b>💬 المراسلات</b><button class="btn sm" id="tcBack">→ رجوع</button></div></div><div id="tcBox"></div>`;
     $("#tcBack").onclick = () => { S.trChat = false; S.memoChat = null; render(); };
@@ -4111,7 +4112,7 @@ function renderTrainer(app){
     const rows = []; gs.forEach(g => (g.sessions || []).forEach(s => rows.push({course: g.course + (s.g ? ` (${s.g === "f" ? "طالبات" : "طلاب"})` : ""), trainer: trainerTitle(t), s})));
     app.innerHTML = `
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><h2 style="margin:0">أهلاً ${esc(trainerTitle(t))}</h2><p class="muted" style="margin:4px 0 0">اختر المقرر للتحضير أو رصد الدرجات.</p></div>
-      <div class="row" style="gap:6px"><button class="btn ${trmUnread().length ? "gold" : ""}" id="trmOpen">💬 مراسلة الشؤون الأكاديمية${trmBadge()}</button><button class="btn ${memoUnread().length ? "gold" : ""}" id="tcOpen">💬 المراسلات${memoBadge()}</button>${trMe() ? `<button class="btn ${trMe() && S.mail && mailUnread().length ? "gold" : ""}" id="tmOpen">📧 بريدي${S.mail ? mailBadge() : ""}</button>` : ""}<button class="btn" id="srOpen">📝 إجازة / عذر طبي${srBadge()}</button></div></div></div>
+      <div class="row" style="gap:6px"><button class="btn" id="ttOpen">🎓 التدريب${trainBadge()}</button><button class="btn ${trmUnread().length ? "gold" : ""}" id="trmOpen">💬 مراسلة الشؤون الأكاديمية${trmBadge()}</button><button class="btn ${memoUnread().length ? "gold" : ""}" id="tcOpen">💬 المراسلات${memoBadge()}</button>${trMe() ? `<button class="btn ${trMe() && S.mail && mailUnread().length ? "gold" : ""}" id="tmOpen">📧 بريدي${S.mail ? mailBadge() : ""}</button>` : ""}<button class="btn" id="srOpen">📝 إجازة / عذر طبي${srBadge()}</button></div></div></div>
     ${gs.length ? `<div class="ggrid">${gs.map(g => `
       <button class="groupcard" data-g="${esc(g.id)}">
         <span style="font-weight:700;color:var(--green)">${esc(g.course)}</span>
@@ -4122,6 +4123,7 @@ function renderTrainer(app){
       : `<div class="card empty">ما فيه مقررات مسجلة باسمك حتى الآن.</div>`}`;
     app.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { S.tGroup = b.dataset.g; S.tDate = today(); S.tTab = "roll"; startAtt(); render(); });
     $("#trmOpen").onclick = () => { S.trmOpen = true; render(); window.scrollTo(0, 0); };
+    $("#ttOpen").onclick = () => { S.trOpenT = true; render(); window.scrollTo(0, 0); };
     $("#srOpen").onclick = () => { S.sreqOpen = true; render(); window.scrollTo(0, 0); };
     if ($("#tmOpen")) $("#tmOpen").onclick = () => { S.trMail = true; render(); window.scrollTo(0, 0); };
     $("#tcOpen").onclick = () => { S.trChat = true; render(); window.scrollTo(0, 0); };
@@ -4589,6 +4591,7 @@ img{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 const fillPrintFin = (w, title, pages, land) => fillPrint(w, title, pages, land, "المالية");
 /* print on this page (hidden frame): a print dialog in a background window used to freeze the portal until it was closed */
 function printFrame(title, pages, land, dept){
+  if (sealGate(title, pages, land, dept)) return;
   const old = $("#prFrame"); if (old) old.remove();
   const f = document.createElement("iframe"); f.id = "prFrame"; f.setAttribute("aria-hidden", "true");
   f.style.cssText = "position:fixed;width:0;height:0;border:0;inset-inline-start:-10px;bottom:0;opacity:0";
@@ -4733,16 +4736,16 @@ function renderVerify(app){
     if (!snap.exists() || snap.data().revoked) { app.innerHTML = `<div class="card" style="max-width:560px;width:100%;justify-self:center;text-align:center"><h2 style="color:var(--abs)">الشهادة غير موجودة</h2><p>رمز التحقق <b dir="ltr">${esc(S.verify)}</b> غير صحيح، أو الشهادة ملغاة.</p></div>`; return done(); }
     const c = snap.data();
     app.innerHTML = `<div class="card" style="max-width:560px;width:100%;justify-self:center;text-align:center">
-      <img src="logo-mark.png" alt="" style="width:90px"><h2 style="color:var(--ok)">✓ شهادة حضور صحيحة</h2>
+      <img src="logo-mark.png" alt="" style="width:90px"><h2 style="color:var(--ok)">✓ ${c.kind === "staffTrack" ? "شهادة إتمام مسار مهني صحيحة" : c.kind === "staff" ? "شهادة إتمام دورة تدريب داخلي صحيحة" : "شهادة حضور صحيحة"}</h2>
       <div class="list" style="text-align:right">
         <div class="item"><span class="grow">الاسم</span><b>${esc(c.name)}</b></div>
         ${c.num ? `<div class="item"><span class="grow">الرقم التدريبي</span><b>${esc(c.num)}</b></div>` : ""}
-        <div class="item"><span class="grow">${c.kind === "course" ? "الدورة" : "المقرر"}</span><b>${esc(c.course)}</b></div>
+        ${c.dept && String(c.kind).startsWith("staff") ? `<div class="item"><span class="grow">الجهة</span><b>${esc(c.dept)}</b></div>` : ""}<div class="item"><span class="grow">${c.kind === "course" || String(c.kind).startsWith("staff") ? "الدورة" : "المقرر"}</span><b>${esc(c.course)}</b></div>${c.kind === "staff" && c.score != null ? `<div class="item"><span class="grow">نتيجة التقييم</span><b>${esc(c.score)}%${c.step ? " · الدورة " + esc(c.step) + " من المسار" : ""}</b></div>` : ""}
         ${c.kind === "course" ? `${c.hours ? `<div class="item"><span class="grow">عدد الساعات</span><b>${esc(c.hours)}</b></div>` : ""}${c.from ? `<div class="item"><span class="grow">الفترة</span><b>${esc(c.from)}${c.to && c.to !== c.from ? " ← " + esc(c.to) : ""}</b></div>` : ""}` : `<div class="item"><span class="grow">نسبة الحضور</span><b>${c.attPct}%</b></div>`}
         <div class="item"><span class="grow">تاريخ الإصدار</span><b>${esc(bothDates(c.date))}</b></div>
         <div class="item"><span class="grow">رمز التحقق</span><b dir="ltr">${esc(c.code)}</b></div>
       </div><p class="muted">صادرة من ${INST_AR}</p>
-      <button class="btn gold" id="vPrint">عرض الشهادة وطباعتها</button></div>`;
+      ${String(c.kind).startsWith("staff") ? `<p class="muted">اعتمدتها الموارد البشرية في المعهد.</p>` : `<button class="btn gold" id="vPrint">عرض الشهادة وطباعتها</button>`}</div>`;
     S._vCert = c;
     done(); bindV();
   }).catch(() => { app.innerHTML = `<div class="notice err">تعذّر التحقق، حاول مرة ثانية.</div>`; });
@@ -4825,11 +4828,11 @@ document.addEventListener("click", e => {
 const ACAD_KEYS = ["adm", "groups", "students", "trainers", "grades", "exams", "follow", "excuses", "absrec", "grads", "areqs", "wd", "evals"];   // أدوات الشؤون الأكاديمية في حساب الإدارة العامة
 function renderAdmin(app){
   if (RO()) {
-    const tabsRO = [["tasks", "المهام" + taskBadge()], ["corr", "الصادر والوارد"], ["meet", "الاجتماعات" + meetBadge()], ["memos", "المراسلات" + memoBadge()], ["dradm", "🏢⚖️ الإدارية والقانونية"], ["weekly", "التقرير الأسبوعي"], ["dash", "لوحة اليوم"], ["kpi", "المؤشرات"], ["follow", "المتابعة"], ["wd", "الانسحاب والتأجيل"], ["find", "🔎 بحث"], ["guide", "📘 أدلة الأقسام"], ["train", "🎓 تدريب الموظفين"], ["report", "التقارير"], ["finance", "المالية"], ["hr", "الموارد البشرية"], ["trmsgs", "رسائل المدربين"], ["sreq", "طلبات الإجازة"], ["logs", "سجل الإدارات"], ["archive", "الأرشيف"]];
+    const tabsRO = [["tasks", "المهام" + taskBadge()], ["corr", "الصادر والوارد"], ["meet", "الاجتماعات" + meetBadge()], ["memos", "المراسلات" + memoBadge()], ["dradm", "🏢⚖️ الإدارية والقانونية"], ["weekly", "التقرير الأسبوعي"], ["dash", "لوحة اليوم"], ["kpi", "المؤشرات"], ["follow", "المتابعة"], ["wd", "الانسحاب والتأجيل"], ["find", "🔎 بحث"], ["guide", "📘 أدلة الأقسام"], ["train", "🎓 تدريب الموظفين"], ["trapp", "🎓 اعتمادات التدريب"], ["seal", "✍️ موافقات الختم"], ["report", "التقارير"], ["finance", "المالية"], ["hr", "الموارد البشرية"], ["trmsgs", "رسائل المدربين"], ["sreq", "طلبات الإجازة"], ["logs", "سجل الإدارات"], ["archive", "الأرشيف"]];
     if (!tabsRO.some(([k]) => k === S.aTab)) S.aTab = "tasks";
     app.innerHTML = `<div class="notice">بوابة الجهة الرقابية: تطّلع على كل أعمال المعهد وتصدّرها، وترسل مهام للإدارات وتستلم تقاريرها. التعديل على البيانات يبقى عند الإدارات.</div>${tabMenu(tabsRO, S.aTab, "at")}<div id="ab"></div>`;
     app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
-    ({wd: wdTab, find: findTab, guide: guideTab, train: trainTab, dradm: drOverTab, corr: corrTab, tasks: tasksTab, meet: meetingsTab, memos: memosTab, weekly: weeklyTab, dash: adminDash, kpi: adminKpi, follow: adminFollow, report: adminReport, finance: adminFinance, hr: hrTab, trmsgs: adminTrMsgs, sreq: staffReqsView, logs: adminLogs, archive: adminArchive})[S.aTab]($("#ab"));
+    ({wd: wdTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, dradm: drOverTab, corr: corrTab, tasks: tasksTab, meet: meetingsTab, memos: memosTab, weekly: weeklyTab, dash: adminDash, kpi: adminKpi, follow: adminFollow, report: adminReport, finance: adminFinance, hr: hrTab, trmsgs: adminTrMsgs, sreq: staffReqsView, logs: adminLogs, archive: adminArchive})[S.aTab]($("#ab"));
     if (["finance", "hr", "logs"].includes(S.aTab)) ownerReadOnly($("#ab"));
     if (RO()) app.querySelectorAll("#ab [data-issue], #issueAll, #cIssue, [data-rc], [data-twa], [data-wabs], [data-warn]").forEach(x => x.remove());
     return;
@@ -4838,15 +4841,15 @@ function renderAdmin(app){
     app.innerHTML = `<div id="wdFin"></div><div id="drFin"></div><div id="ab"></div>`; adminFinance($("#ab")); drFinCard($("#drFin")); wdFinCard($("#wdFin")); return;
   }
   if (MAILONLY()) {
-    const mt = [["today", "📌 يومي"], ...(S.adminRole === "business" ? MK_TABS() : []), ...(S.adminRole === "admission" ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ...(S.adminRole === "hr" ? [["hr", "الموارد البشرية"]] : []), ...(S.adminRole === "tech" ? [["tickets", "البلاغات التقنية" + tkBadge()], ["lab", "🧪 المختبر"]] : []), ...((DR_DEPT_K[S.adminRole] || []).map(k => ["dr_" + k, DR_TAB_N[k] + drBadge(S.adminRole, k)])), ["memos", "المراسلات" + memoBadge()], ["meet", "الاجتماعات" + meetBadge()], ["corr", "الصادر والوارد" + corrBadge()], ["mail", "البريد" + mailBadge()], ["tasks", "المهام" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()], ...(FIND_APP() ? [["find", "🔎 بحث"]] : []), ["replies", "💬 الردود الجاهزة"], ["guide", "📘 دليل القسم"], ["train", "🎓 التدريب" + trainBadge()]];
+    const mt = [["today", "📌 يومي"], ...(S.adminRole === "business" ? MK_TABS() : []), ...(S.adminRole === "admission" ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ...(S.adminRole === "hr" ? [["hr", "الموارد البشرية"]] : []), ...(S.adminRole === "tech" ? [["tickets", "البلاغات التقنية" + tkBadge()], ["lab", "🧪 المختبر"]] : []), ...((DR_DEPT_K[S.adminRole] || []).map(k => ["dr_" + k, DR_TAB_N[k] + drBadge(S.adminRole, k)])), ["memos", "المراسلات" + memoBadge()], ["meet", "الاجتماعات" + meetBadge()], ["corr", "الصادر والوارد" + corrBadge()], ["mail", "البريد" + mailBadge()], ["tasks", "المهام" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()], ...(FIND_APP() ? [["find", "🔎 بحث"]] : []), ["replies", "💬 الردود الجاهزة"], ["guide", "📘 دليل القسم"], ["train", "🎓 التدريب" + trainBadge()], ...(S.adminRole === "hr" ? [["trapp", "🎓 اعتماد التدريب" + trAppBadge()]] : [])];
     if (!mt.some(([k]) => k === S.aTab)) S.aTab = mt[0][0];
     app.innerHTML = `${tabMenu(mt, S.aTab, "at")}<div id="ab"></div>`;
     app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
     if (S.aTab.startsWith("dr_")) { S.drSec = S.aTab.slice(3); drDeptTab($("#ab"), S.adminRole); return; }
     if (S.aTab.startsWith("mk_")) return ({mk_cal: cmdCalV, mk_crm: cmdCrmV, mk_ads: cmdAdsV, mk_par: mkPartnersV})[S.aTab]($("#ab"));
-    ({today: todayTab, replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, lab: el => { labCard(el); if (!el.querySelector("#labCard")) el.innerHTML = `<div class="card muted">المختبر غير متاح لحسابك.</div>`; }, corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
+    ({today: todayTab, replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, lab: el => { labCard(el); if (!el.querySelector("#labCard")) el.innerHTML = `<div class="card muted">المختبر غير متاح لحسابك.</div>`; }, corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
   }
-  const tabs = [...(S.adminRole === "academic" ? [["today","📌 يومي"]] : []),["dash","لوحة اليوم"],...(S.adminRole === "admin" ? [["cmd","🧭 مركز القيادة"]] : []),["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب" + (S.adminRole === "admin" && (S.attReqs || []).some(r => r.status === "new") ? ` (${S.attReqs.filter(r => r.status === "new").length})` : "")], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],...(["admin", "academic"].includes(S.adminRole) ? [["wd","الانسحاب والتأجيل" + wdBadge()]] : []),["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","المهام" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["find","🔎 بحث"],["replies","💬 الردود الجاهزة"],["guide","📘 أدلة الأقسام"],["train","🎓 تدريب الموظفين" + trainBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل" + ((S.devPend || []).length ? ` (📱${S.devPend.length})` : "")]] : [])];
+  const tabs = [...(S.adminRole === "academic" ? [["today","📌 يومي"]] : []),["dash","لوحة اليوم"],...(S.adminRole === "admin" ? [["cmd","🧭 مركز القيادة"]] : []),["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب" + (S.adminRole === "admin" && (S.attReqs || []).some(r => r.status === "new") ? ` (${S.attReqs.filter(r => r.status === "new").length})` : "")], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],...(["admin", "academic"].includes(S.adminRole) ? [["wd","الانسحاب والتأجيل" + wdBadge()]] : []),["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","المهام" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["find","🔎 بحث"],["replies","💬 الردود الجاهزة"],["guide","📘 أدلة الأقسام"],["train","🎓 تدريب الموظفين" + trainBadge()],...(S.adminRole === "admin" ? [["trapp","🎓 اعتماد التدريب" + trAppBadge()]] : []),...(S.adminRole === "admin" ? [["seal","✍️ موافقات الختم" + sealBadge()]] : []),["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل" + ((S.devPend || []).length ? ` (📱${S.devPend.length})` : "")]] : [])];
   if (!tabs.some(([k]) => k === S.aTab)) S.aTab = "dash";
   const waiting = Object.values(S.grades).filter(x => x.status === "submitted").length;
   const lab = Object.fromEntries(tabs.map(([k, v]) => [k, `${v}${k === "grades" && waiting ? ` (${waiting})` : ""}${k === "follow" && S.allAtt && ["academic", "admin"].includes(S.adminRole) ? (n => n ? ` (${n})` : "")(absAlerts().alerts.filter(alertWaiting).length) : ""}${k === "excuses" && (S.excuses || []).filter(x => x.status === "pending").length ? ` (${S.excuses.filter(x => x.status === "pending").length})` : ""}`]));
@@ -4864,7 +4867,7 @@ function renderAdmin(app){
   app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at === "acad" ? (acadKeys.includes(S._acadLast) ? S._acadLast : acadKeys[0]) : b.dataset.at; render(); });
   if ($("#nagAbs")) $("#nagAbs").onclick = () => { S.aTab = "follow"; render(); };
   if ($("#nagBk")) $("#nagBk").onclick = async e => { e.target.disabled = true; try { await backupAll(); toast("نزلت النسخة الاحتياطية"); render(); } catch (x) { console.error(x); toast("تعذّر أخذ النسخة"); e.target.disabled = false; } };
-  ({today: todayTab, replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, cmd: cmdTab, dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, biz: bizTab, areqs: adminAcReqs, wd: wdTab, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
+  ({today: todayTab, replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, cmd: cmdTab, dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, biz: bizTab, areqs: adminAcReqs, wd: wdTab, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
 }
 
 function adminDash(el){
@@ -9097,7 +9100,7 @@ async function setDisabled(coll, id, on, name){
 /* ---------- backup ---------- */
 const ALL_COLLS = ["studentDocs", "grads", "public", "ann", "trainers", "groups", "students", "secrets", "studentSecrets", "att", "grades", "results", "joins", "excuses", "warnings", "evals", "certs", "idcards", "archives", "logs", "surveys", "fin", "finAccounts", "payments", "salaryPays", "expenses", "commPays", "finClear", "receipts", "courses", "finReqs", "sigs", "signReqs", "signFiles", "waivers", "acReqs", "memos", "live",
   "exams", "examQs", "examKeys", "examSubs", "msgs", "msgReads", "tasks", "taskFiles", "weekly", "trMsgs", "staffReqs", "staffReqFiles", "camp", "campLab", "labCfg", "studentDocs",
-  "hrStaff", "hrAtt", "hrLeaves", "hrNotices", "hrCfg", "hrPayroll", "coffeePub", "coffeeReqs", "tickets", "meetings", "guides", "mailBook", "wdReqs", "wdBank", "wdFiles", "attReqs", "mk", "mkPub", "replies", "stuNotes", "deptGuides", "staffTrain"];
+  "hrStaff", "hrAtt", "hrLeaves", "hrNotices", "hrCfg", "hrPayroll", "coffeePub", "coffeeReqs", "tickets", "meetings", "guides", "mailBook", "wdReqs", "wdBank", "wdFiles", "attReqs", "mk", "mkPub", "replies", "stuNotes", "deptGuides", "staffTrain", "staffTrainKey", "staffTrainSub", "sealReqs", "sealDocs"];
 // kept in the backup for the record, but brought back only by the people who wrote them (their own security rules)
 const NO_RESTORE = ["tickets", "logs", "weekly", "msgReads", "tasks", "taskFiles", "trMsgs", "staffReqs", "staffReqFiles", "examSubs", "coffeeReqs"];
 const APPEND_ONLY = ["payments", "expenses", "commPays"];   // money records are never deleted or rewritten: a restore only brings back missing ones
@@ -9664,7 +9667,7 @@ function adminFinance(el){ ensureFin();
   el.innerHTML = `${tabMenu(tabs, t, "ft", "أقسام المالية")}<div id="fb"></div>`;
   el.querySelectorAll("[data-ft]").forEach(b => b.onclick = () => { S.finTab = b.dataset.ft; render(); });
   if (!S.finSet) { $("#fb").innerHTML = `<div class="card"><p class="muted" style="margin:0">جاري التحميل…</p></div>`; return; }
-  ({replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, corr: corrTab, adm: admTab, sum: finSummary, req: finReqTab, acc: finAccounts, pay: finPayments, rcpt: finReceipts, late: finLate, remind: finRemindTab, exp: finExpenses, sal: finSalaries, part: finPartners, rep: finReport, sign: signRequests, memo: memosTab, meet: meetingsTab, mail: mailTab, set: finSettings, tasks: tasksTab, hrpay: finHrPay, sreq: staffReqsView})[S.finTab || "sum"]($("#fb"));
+  ({replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, corr: corrTab, adm: admTab, sum: finSummary, req: finReqTab, acc: finAccounts, pay: finPayments, rcpt: finReceipts, late: finLate, remind: finRemindTab, exp: finExpenses, sal: finSalaries, part: finPartners, rep: finReport, sign: signRequests, memo: memosTab, meet: meetingsTab, mail: mailTab, set: finSettings, tasks: tasksTab, hrpay: finHrPay, sreq: staffReqsView})[S.finTab || "sum"]($("#fb"));
 }
 /* ---------- installment reminders: finance switches them on and off. Every morning at 9 the service sends the portal
    notification and the e-mail, and prepares today's WhatsApp list. WhatsApp goes either by hand from here (one chat every N seconds,
@@ -10829,80 +10832,1152 @@ function guideTab(el){
     try { await setDoc(ref("deptGuides/" + dept), {text: t.slice(0, 12000), by: mine, at: new Date().toISOString()}); S._gd.v = {text: t, at: new Date().toISOString()}; S._gdEd = false; logAction("تحديث دليل القسم", ROLES[dept] || dept); toast("انحفظ"); render(); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
 }
 
-/* ---- 🎓 تدريب الموظفين: الإدارة تنشر دورة قصيرة، والموظف يقرأها ويؤكد إتمامها، وتطلع له شهادة ---- */
-const trPass = d => !!d && d.pass !== false;   // older completions (before the quiz) count as passed
-const TR_MIN = 80;   // pass mark %
-/* questions: one per line, options after |, the right one starts with * */
+/* ===== مسارات التدريب الداخلي: 10 دورات متسلسلة لكل قسم وللمدربين =====
+   الدورات 1–4 مشتركة لكل الإدارات، و5–10 خاصة بكل قسم. المدربين لهم مسار كامل من 10.
+   aud: [] = كل الإدارات · ["trainers"] = المدربين · step = ترتيب الدورة في المسار */
+const TRAIN_BANK = [
+{step: 1, aud: [], min: 15, lim: 8, title: "البوابة الإلكترونية: لماذا نعمل بها وكيف تخدمك",
+body: `الفكرة الأساسية: كل عمل في المعهد يمر عبر البوابة حتى يكون له سجل يُرجع إليه، ولا يضيع بين المحادثات والأوراق.
+
+1. «📌 يومي» صفحتك الأولى: تجمع ما ينتظرك مرتباً حسب الاستعجال، وكل سطر يفتح مكانه مباشرة.
+2. المهام الرسمية تصلك من المدير التنفيذي في «المهام»، وتُغلق بتقرير إنجاز، وتُقاس نسبة إنجازها في وقتها.
+3. «💬 الردود الجاهزة» توحّد رسائل القسم وتوفّر الوقت، وتُرسل بالواتساب بعد تعبئة الاسم والبرنامج تلقائياً.
+4. «🔎 البحث الموحّد» يعرض كل ما يخص الشخص في مكان واحد بحسب صلاحية قسمك.
+5. «📘 دليل القسم» مرجع خطوات العمل، وأي تغيير في الإجراء يُحدَّث فيه.
+6. كل إجراء يُسجَّل في سجل العمليات باسم القسم ووقته؛ هذا يحميك ويحمي المعهد عند المراجعة.
+7. الصلاحيات مقسمة: كل قسم يرى ما يحتاجه فقط. لا تطلب صلاحية لا تحتاجها، ولا تشارك كلمة مرور حساب القسم.
+
+الفائدة لك: وقت أقل في البحث والتكرار، وإنجاز واضح يظهر في مؤشرات قسمك وفي تقييمك.`,
+q: `أين تبدأ يوم عملك في البوابة؟ | البريد الإلكتروني | *صفحة «📌 يومي» | التقارير الشهرية | مركز القيادة
+لماذا نرد على الطلبات من داخل البوابة لا من الواتساب الشخصي؟ | لأن الواتساب أبطأ | *لأن الرد يُحفظ في سجل يُرجع إليه | لأن الإدارة تمنع الواتساب | لا فرق بينهما
+ما الذي يحدث عند إنجاز مهمة رسمية؟ | تحذفها من القائمة | *تكتب تقرير الإنجاز وتُغلق بعد الاعتماد | تبلغ المدير شفهياً | تتركها حتى تنتهي تلقائياً
+لماذا يرى كل قسم جزءاً من البيانات فقط؟ | لتقليل سرعة البوابة | *لحماية البيانات وتقسيم الصلاحيات حسب الحاجة | لأن الأقسام لا تتعاون | بسبب حدود الخطة المجانية
+زميلك طلب كلمة مرور حساب القسم ليستعجل عملاً، ماذا تفعل؟ | تعطيه إياها لأنه زميل | *تعتذر وتوجهه لطلب صلاحية من الإدارة | ترسلها له ثم تغيّرها | تكتبها في قروب القسم`,
+task: `اذكر ثلاث مهام تتكرر في عملك اليومي، ولكل مهمة: أين تنجزها في البوابة، وما الفائدة من إنجازها هناك بدل الطريقة القديمة.`},
+
+{step: 2, aud: [], min: 20, lim: 8, title: "حماية البيانات الشخصية والسرية المهنية",
+body: `المعهد يتعامل مع بيانات حساسة: الهويات، الجوالات، الدرجات، الحالة المالية، والأعذار الصحية. نظام حماية البيانات الشخصية في المملكة يُلزم الجهة بحمايتها، والمخالفة تمس المعهد والموظف.
+
+1. مبدأ الحاجة: تطّلع على البيانات وتستخدمها للغرض الذي جُمعت له فقط.
+2. لا تُعطى بيانات المتدرب لغيره إلا لولي أمره المسجل أو بصلاحية واضحة من الإدارة.
+3. لا تُرسل صور الهويات ولا كشوف البيانات في القروبات أو البريد الشخصي.
+4. أي طلب بيانات من جهة خارجية يمر على الإدارة العامة كتابياً.
+5. الأجهزة المشتركة: سجّل الخروج دائماً، ولا تحفظ كلمة المرور في المتصفح.
+6. الملفات المطبوعة التي فيها بيانات شخصية تُحفظ في مكان مقفل وتُتلف بطريقة آمنة.
+7. إذا اشتبهت بتسريب أو دخول غير مصرح: بلّغ القسم التقني والإدارة فوراً، ولا تحاول إخفاء الأمر.
+
+القاعدة الذهبية: عامل بيانات كل متدرب كما تحب أن تُعامل بياناتك.`,
+q: `اتصل شخص يقول إنه أخو المتدرب ويطلب درجاته، ما التصرف الصحيح؟ | تعطيه لأنه من العائلة | *تعتذر، وتعطيها للمتدرب أو ولي أمره المسجل فقط | تطلب صورة هويته عبر الواتساب ثم تعطيه | ترسلها برسالة نصية
+ما معنى «مبدأ الحاجة»؟ | تجمع أكبر قدر من البيانات | *تستخدم البيانات للغرض الذي جُمعت له فقط | تشارك البيانات مع من يحتاجها من الزملاء دائماً | تحفظ البيانات مدى الحياة
+جهة حكومية أرسلت بريداً تطلب كشف متدربين، ما الإجراء؟ | يرسله القسم مباشرة | *يمر الطلب على الإدارة العامة كتابياً | يُرفض دون إبلاغ أحد | يُرسل نصفه فقط
+لاحظت أن ملف بيانات متدربين أُرسل بالخطأ لشخص خارج المعهد، ماذا تفعل؟ | تنتظر لعل أحداً لا يلاحظ | *تبلغ القسم التقني والإدارة فوراً | تحذف الرسالة من جهازك فقط | تطلب من المستلم حذفه ولا تخبر أحداً`,
+task: `صف موقفاً واقعياً قد يحدث في قسمك يُعرّض بيانات متدرب للخطر، ثم اكتب خطوات منعه وخطوات التصرف لو وقع.`},
+
+{step: 3, aud: [], min: 20, lim: 8, title: "تجربة المستفيد: خدمة المتدرب والتعامل مع الشكاوى",
+body: `كل تواصل مع متدرب أو ولي أمر أو متقدم هو تجربة تبني سمعة المعهد أو تهدمها. الشركات الرائدة تقيس رضا العميل وتعتبر الشكوى فرصة لتحسين الخدمة.
+
+1. الاستماع النشط: لا تقاطع، اكتب ما يقوله، وأعد صياغته لتتأكد أنك فهمت.
+2. التعاطف قبل الحل: «أفهم انزعاجك» تخفف التوتر دون أن تعترف بخطأ لم يثبت.
+3. الوعد الواقعي: حدد موعداً للرد يمكنك الالتزام به، ثم التزم به.
+4. الملكية: إذا لم تكن الشكوى من اختصاصك، حوّلها بمهمة للقسم المختص وأبلغ صاحبها بذلك. لا تقل «مو شغلي».
+5. التوثيق: سجّل الشكوى ونتيجتها في البوابة، فهذا ما يكشف المشكلة المتكررة.
+6. الإغلاق: تأكد أن صاحب الشكوى وصله الحل، واطلب تقييمه للخدمة.
+7. الشكوى المتكررة ليست حالة فردية: ارفعها لمديرك كاقتراح تحسين.
+
+تذكر: المتدرب الغاضب الذي حُلّت مشكلته باحترام يصبح أكثر ولاءً ممن لم يواجه مشكلة أصلاً.`,
+q: `ما أول خطوة مع متدرب غاضب؟ | تشرح له اللائحة فوراً | *تستمع دون مقاطعة وتكتب ما يقوله | تحوله لقسم آخر | تطلب منه الهدوء أولاً
+الشكوى ليست من اختصاصك، ما التصرف الاحترافي؟ | تقول له إنها ليست من عملك | *تحولها للقسم المختص بمهمة وتبلغه بذلك | تتجاهلها | تعطيه رقم القسم ليتصل بنفسه
+لماذا نوثق الشكاوى في البوابة؟ | لمعاقبة الموظفين | *لمتابعتها واكتشاف المشكلات المتكررة | لأنها مطلوبة شكلياً | لا حاجة لتوثيقها
+وعدت متدرباً بالرد غداً ولم يتوفر الحل بعد، ماذا تفعل؟ | تنتظر حتى يتوفر الحل | *تتواصل معه في الموعد وتبلغه بالمستجدات وموعد جديد | تتجنب الرد على اتصاله | تحوله لزميل`,
+task: `متدرب أرسل رسالة غاضبة يقول إن طلبه لم يُرد عليه منذ أسبوع. اكتب رسالة الرد الأولى التي سترسلها له، ثم اكتب الخطوات التي ستتخذها داخلياً.`},
+
+{step: 4, aud: [], min: 20, lim: 8, title: "التواصل المهني والكتابة الرسمية",
+body: `الرسالة الواضحة توفر ساعات من الأخذ والرد. المؤسسات المحترفة تكتب بإيجاز، وتبدأ بالمطلوب، وتنهي بخطوة تالية واضحة.
+
+1. ابدأ بالخلاصة: ما المطلوب أو ما القرار في أول سطر.
+2. جملة واحدة لفكرة واحدة، وفقرة قصيرة لكل موضوع.
+3. حدد المطلوب ومن المسؤول والموعد: «نأمل تزويدنا بـ… قبل يوم الخميس».
+4. اللغة الرسمية للخطابات والجهات الخارجية، واللغة الودية المهذبة للمتدربين؛ وفي الحالتين تجنب العامية الثقيلة والرموز التعبيرية في المراسلات الرسمية.
+5. راجع قبل الإرسال: الاسم صحيح؟ المرفق موجود؟ الأرقام والتواريخ دقيقة؟
+6. البريد والمراسلات الداخلية في البوابة لها سجل، فاكتب كأن رسالتك ستُقرأ أمام لجنة.
+7. في الاجتماعات: جدول أعمال قبلها، ومحضر قرارات بعدها فيه المسؤول والموعد.
+
+قاعدة 5 ثوانٍ: لو قرأ المستلم أول سطرين فقط، هل يعرف ماذا تريد؟`,
+q: `أين تضع المطلوب في الرسالة الرسمية؟ | في آخر فقرة | *في أول سطر | في المرفق | في عنوان البريد فقط
+أي جملة أوضح؟ | نأمل التكرم بالنظر في الموضوع | *نأمل تزويدنا بكشف الحضور لشهر نوفمبر قبل يوم الخميس | الموضوع مهم جداً | نرجو الاهتمام
+ماذا يجب أن يتضمن محضر الاجتماع؟ | أسماء الحضور فقط | *القرارات والمسؤول عن كل قرار وموعده | ملخص كل ما قيل حرفياً | لا حاجة لمحضر
+قبل إرسال خطاب لجهة خارجية، ما الأهم؟ | إضافة رموز تعبيرية للود | *مراجعة الأسماء والأرقام والمرفقات | إرساله بسرعة | كتابته بالعامية ليكون أقرب`,
+task: `اكتب بريداً رسمياً قصيراً (5–7 أسطر) لجهة خارجية تطلب فيه موعداً لاجتماع تعريفي ببرامج المعهد، مطبقاً قاعدة «الخلاصة أولاً» وتحديد المطلوب والموعد.`},
+];
+TRAIN_BANK.push(
+/* ---------- الشؤون الأكاديمية ---------- */
+{step: 5, aud: ["academic"], min: 20, lim: 8, title: "الشؤون الأكاديمية في البوابة: الطلبات والسجلات",
+body: `1. «طلبات الطلاب»: هدفنا الرد خلال يومي عمل، ويُقاس في مؤشرات القسم، والطالب يقيّم الرد من 1 إلى 5.
+2. «الانسحاب والتأجيل»: تراجع القيد والغياب، ثم تحوّل للمالية أو تعيد الطلب للمتدرب مع كتابة الناقص. مدة البت 5 أيام عمل.
+3. «سجلات الغياب»: تعدّل حالة الطالب (حاضر، متأخر، مستأذن). حذف تحضير محاضرة كاملة لا يتم إلا بطلب للإدارة العامة.
+4. الطالب لم يعد يرى سجل الحضور اليومي ولا أرقام الغياب؛ هذه سجلات رسمية عند القسم.
+5. «الدرجات»: المدرب يرفع، وأنت تعتمد أو تعيد، ولا تظهر للطالب إلا بعد الاعتماد.
+6. «🔎 البحث» ← فتح المتدرب ← خطاب تعريف أو إفادة انتظام بالختم.`,
+q: `ما مدة البت في طلب الانسحاب أو التأجيل؟ | يومان | *5 أيام عمل | 14 يوم عمل | شهر
+تحتاج حذف تحضير محاضرة كاملة لم تُعقد، ماذا تفعل؟ | تحذفه مباشرة | *ترسل طلباً للإدارة العامة من سجلات الغياب | تطلب من المدرب حذفه | تتركه
+متى تظهر الدرجات للطالب؟ | بمجرد رصد المدرب لها | *بعد اعتماد الشؤون الأكاديمية | نهاية الفصل تلقائياً | لا تظهر
+طالب يطلب خطاب تعريف، من أين تصدره؟ | تكتبه في الوورد | *من البحث الموحد ← فتح المتدرب ← خطاب تعريف | من صفحة المالية | من البريد`,
+task: `استلمت طلب انسحاب فيه أسباب عامة ولم يرفق صورة الهوية. اكتب ملاحظة الإرجاع التي سترسلها للمتدرب بأسلوب واضح ومحترم.`},
+{step: 6, aud: ["academic"], min: 25, lim: 10, title: "ضمان الجودة الأكاديمية ومعايير الاعتماد",
+body: `الجودة ليست ملفاً يُجهَّز قبل الزيارة، بل ممارسة يومية تُثبتها السجلات.
+1. الدورة المستمرة: خطط ← نفّذ ← قِس ← حسّن (PDCA).
+2. الأدلة: كل ما تقوله في تقرير الجودة يجب أن يكون له دليل في البوابة: سجلات حضور، درجات معتمدة، تقييمات، محاضر.
+3. مؤشرات مهمة: نسبة الحضور، نسبة النجاح، رضا المتدربين، سرعة الرد على الطلبات، نسبة التسرب.
+4. مراجعة المقررات: هل المحتوى والحقيبة محدّثة؟ هل التقييم يقيس مخرجات التعلم فعلاً؟
+5. تقييم المدربين: ملاحظة صفية، تقييم الطلاب، والتزام بالتحضير والدرجات.
+6. الجاهزية لزيارة المؤسسة العامة: ملفات منظمة، ونماذج معتمدة، وإجابة موثقة لكل ملاحظة سابقة.`,
+q: `ما دورة التحسين المستمر؟ | اجمع ← احفظ ← أرسل | *خطط ← نفّذ ← قِس ← حسّن | ابدأ ← انتهِ | راجع مرة في السنة
+أي مما يلي دليل جودة مقبول؟ | قول المدرب إنه حضّر | *سجلات الحضور والدرجات المعتمدة في البوابة | انطباع الموظف | وعد شفهي
+نسبة نجاح مقرر انخفضت كثيراً، ما الأفضل؟ | تجاهلها | *تحلل الأسباب: المحتوى، التقييم، الحضور، ثم تضع خطة تحسين | ترفع الدرجات | تغيّر المدرب فوراً
+متى نستعد لزيارة الجهة المشرفة؟ | قبل الزيارة بأسبوع | *طوال العام بتوثيق مستمر | بعد الزيارة | لا حاجة للاستعداد`,
+task: `اختر مؤشراً واحداً (مثل الحضور أو رضا المتدربين) وضع له: القيمة الحالية التقريبية، الهدف، ثلاثة إجراءات لتحسينه، وكيف ستقيس التحسن.`},
+{step: 7, aud: ["academic"], min: 25, lim: 10, title: "الإرشاد الأكاديمي والمتابعة المبكرة للمتعثرين",
+body: `المعهد الذي يكتشف الطالب المتعثر مبكراً يخفض التسرب ويرفع النجاح.
+1. علامات الإنذار المبكر: غياب متكرر في أول أسبوعين، تأخر في السداد، انخفاض درجة الاختبار الشهري.
+2. التدخل المتدرج: رسالة اهتمام ← اتصال ← جلسة إرشاد ← خطة نجاح مكتوبة.
+3. الجلسة الإرشادية: اسأل أكثر مما تتكلم، وافهم السبب الحقيقي (عمل، أسرة، صعوبة المادة، المواصلات).
+4. خطة النجاح: هدف واضح، خطوات أسبوعية، ومتابعة بموعد.
+5. الإحالة: الظرف المالي للمالية، والصحي أو الأسري يُعامل بسرية ويُوثق بحدود ما يلزم.
+6. التوثيق: الملاحظات الداخلية في ملف المتدرب لا تظهر له، وتساعد زملاءك في المتابعة.`,
+q: `أي مما يلي علامة إنذار مبكر؟ | حضور كامل | *غياب متكرر في أول أسبوعين | سؤال الطالب عن الجدول | تسجيل في دورة إضافية
+ما أفضل أسلوب في جلسة الإرشاد؟ | إلقاء محاضرة عن الالتزام | *طرح أسئلة لفهم السبب الحقيقي | التهديد بالحرمان | إنهاء الجلسة سريعاً
+طالب متعثر بسبب ظرف مالي، ما الإجراء؟ | تتجاهل الجانب المالي | *تحيله للمالية مع خطة أكاديمية موازية | تنصحه بالانسحاب | تعطيه إعفاء
+أين توثق ملاحظة سرية عن ظرف الطالب؟ | في قروب القسم | *في الملاحظات الداخلية بملفه، بحدود ما يلزم | في رسالة له | لا توثقها أبداً`,
+task: `طالب غاب 4 محاضرات في أسبوعين وكان مجتهداً. اكتب خطة تدخل من 4 خطوات مع موعد كل خطوة وما ستقوله له في الاتصال الأول.`},
+{step: 8, aud: ["academic"], min: 25, lim: 10, title: "جودة الاختبارات والتقييم العادل",
+body: `1. التقييم الجيد يقيس مخرج التعلم المعلن، لا حفظ التفاصيل الهامشية.
+2. التوازن: أسئلة سهلة ومتوسطة وصعبة، وتغطية لكل وحدات المقرر.
+3. وضوح السؤال: سؤال واحد بمعنى واحد، وخيارات متقاربة الطول، وخيار صحيح واحد.
+4. العدالة: نفس الشروط للجميع، وتعليمات مكتوبة، ووقت كافٍ.
+5. تحليل النتائج: سؤال أخطأ فيه أغلب الطلاب قد يكون السؤال هو المشكلة.
+6. النزاهة: حماية الأسئلة، وتنويعها، والتعامل مع الغش بإجراء موثق وفق اللائحة.`,
+q: `ماذا يقيس التقييم الجيد؟ | حفظ التفاصيل الهامشية | *مخرجات التعلم المعلنة للمقرر | سرعة الكتابة | حضور الطالب
+90% من الطلاب أخطؤوا في سؤال واحد، ما أول احتمال تراجعه؟ | أن الطلاب مهملون | *أن السؤال غامض أو خارج المقرر | أن الاختبار سهل | لا شيء
+أي مما يلي من سمات السؤال الجيد؟ | خيارات طويلة جداً للصحيح | *معنى واحد وخيار صحيح واحد | أكثر من إجابة صحيحة | صياغة مبهمة
+كيف تتعامل مع حالة غش؟ | تتجاهلها | *إجراء موثق وفق اللائحة | عقوبة شفهية | تشهير أمام الزملاء`,
+task: `اكتب سؤالين اختيار من متعدد لمقرر تعرفه، الأول سيئ الصياغة والثاني بعد تحسينه، واشرح ما الذي حسّنته.`},
+{step: 9, aud: ["academic"], min: 25, lim: 10, title: "تحليل البيانات الأكاديمية واتخاذ القرار",
+body: `القرار الأكاديمي الجيد يبدأ من رقم صحيح.
+1. اسأل السؤال قبل البيانات: ماذا أريد أن أعرف؟ ولماذا؟
+2. قارن: هذا الفصل بالسابق، هذه الشعبة بغيرها، هذا المقرر بمتوسط المعهد.
+3. افصل الارتباط عن السببية: انخفاض الحضور مع مدرب معين لا يعني تلقائياً أن المدرب هو السبب (قد يكون وقت المحاضرة).
+4. القصة في سطرين: الرقم، معناه، والإجراء المقترح.
+5. المؤشرات الرئيسة: الحضور، النجاح، التسرب، الرضا، سرعة الخدمة.
+6. شارك الأرقام مع أصحاب العلاقة باحترام، وركّز على التحسين لا اللوم.`,
+q: `بماذا تبدأ تحليل البيانات؟ | جمع كل البيانات الممكنة | *تحديد السؤال الذي تريد الإجابة عنه | رسم المخططات | إرسال التقرير
+شعبة مسائية حضورها أقل، ما الاستنتاج الصحيح؟ | المدرب ضعيف قطعاً | *ابحث في الأسباب المحتملة قبل الحكم (الوقت، العمل، المواصلات) | ألغِ الشعبة | لا شيء
+ما أفضل طريقة لعرض نتيجة تحليل للإدارة؟ | 20 صفحة جداول | *الرقم، معناه، والإجراء المقترح في سطرين | رسم بدون تعليق | شفهياً فقط
+لماذا نقارن بالفصل السابق؟ | للإطالة | *لنعرف هل الوضع يتحسن أو يسوء | لأنه شرط شكلي | لا فائدة`,
+task: `اكتب ملخصاً تنفيذياً من 3 أسطر لنتيجة افتراضية: «الحضور انخفض من 88% إلى 79% هذا الشهر»، يتضمن تفسيرين محتملين وإجراءً مقترحاً.`},
+{step: 10, aud: ["academic"], min: 30, lim: 10, title: "قيادة التميز الأكاديمي (مشروع التخرج من المسار)",
+body: `هذه الدورة الختامية تجمع ما تعلمته في مسارك.
+1. الرؤية: تجربة متدرب واضحة من التسجيل إلى التخرج والتوظيف.
+2. الأولويات: ركّز على 3 تحسينات لها أكبر أثر بدل عشرة تحسينات صغيرة.
+3. التغيير: اشرح «لماذا» قبل «كيف»، وأشرك المدربين والطلاب في الحل.
+4. المتابعة: كل تحسين له مالك، وموعد، ومؤشر نجاح.
+5. التوثيق: اجعل الإجراء الجديد مكتوباً في دليل القسم ليستمر بعدك.
+6. التعلم المستمر: راجع ما نجح وما لم ينجح كل فصل.`,
+q: `كم تحسيناً يُنصح بالتركيز عليه في وقت واحد؟ | أكبر عدد ممكن | *عدد قليل (3 تقريباً) ذو أثر كبير | تحسين واحد كل سنة | لا حاجة للتحسين
+ماذا تشرح أولاً عند إدخال تغيير؟ | الخطوات التقنية | *لماذا نحتاج التغيير | العقوبات | لا تشرح شيئاً
+ما الذي يضمن استمرار الإجراء الجديد بعدك؟ | ذاكرة الموظفين | *توثيقه في دليل القسم | رسالة واتساب | اجتماع واحد
+كل تحسين يحتاج إلى؟ | فكرة فقط | *مالك وموعد ومؤشر نجاح | ميزانية كبيرة | موافقة كل الموظفين`,
+task: `مشروع التخرج: اقترح تحسيناً واحداً للشؤون الأكاديمية في المعهد: المشكلة، الحل، المالك، الموعد، ومؤشر النجاح، وكيف سيُوثّق في دليل القسم.`},
+
+/* ---------- المالية ---------- */
+{step: 5, aud: ["finance"], min: 20, lim: 8, title: "المالية في البوابة: الحسابات والمخالصة والشركاء",
+body: `1. حساب كل متدرب: الرسوم، الخصم، خطة السداد، والدفعات؛ والأقساط المتأخرة تظهر تلقائياً.
+2. طلبات الانسحاب والتأجيل تصلك أعلى شاشتك: راجع المخالصة المعبأة تلقائياً، وحدد الموقف المالي، وارفع للإدارة العامة.
+3. الانسحاب قبل بدء الفصل: يُسترد المدفوع بعد خصم رسوم التسجيل. بعد البدء: لا تُسترد رسوم الفصل الجاري.
+4. التأجيل: المدفوع لا يُسترد، بل يُرحّل رصيداً دائناً لفصل العودة.
+5. الاسترداد المعتمد يُصرف خلال 14 يوم عمل، وتسجّل رقم الحوالة في البوابة.
+6. الشركاء: تضيفهم بعمولتهم في «الشركاء والعمولات»، والتسويق يرى أسماءهم وروابطهم دون العمولات.`,
+q: `انسحب متدرب بعد بدء الفصل، ماذا عن رسوم الفصل الجاري؟ | تُسترد كاملة | *لا تُسترد | يُسترد نصفها | تُرحّل للفصل القادم
+ما مصير المدفوع عن فصل مؤجل؟ | يُسترد نقداً | *يُرحّل رصيداً دائناً لفصل العودة | يُلغى | يُقسط
+خلال كم يوم يُصرف الاسترداد المعتمد؟ | 5 أيام | *14 يوم عمل | 30 يوماً | فوراً
+من يرى نسب عمولات الشركاء؟ | التسويق والمالية | *المالية والإدارة العامة فقط | كل الأقسام | الشركاء أنفسهم`,
+task: `متدرب دفع 3000 ريال من رسوم فصل لم يبدأ بعد، ورسوم التسجيل في عقده 500 ريال، وطلب الانسحاب. احسب مبلغ الاسترداد واكتب الملاحظة التي سترفعها للإدارة العامة.`},
+{step: 6, aud: ["finance"], min: 25, lim: 10, title: "التحصيل الفعال وإدارة المتأخرات",
+body: `1. الوقاية قبل العلاج: خطة سداد واضحة عند التسجيل، وتذكير قبل موعد القسط لا بعده.
+2. تصنيف المتأخرين: متأخر أيام، شهر، أكثر من شهرين؛ ولكل فئة أسلوب.
+3. الأسلوب: احترام كامل، ووضوح في المبلغ والموعد، وعرض حلول (جدولة بموافقة الإدارة).
+4. التوثيق: كل اتصال ونتيجته في البوابة، وكل اتفاق جدولة مكتوب وموقع.
+5. لا تهديد ولا تشهير، ولا تناقش ديون المتدرب أمام غيره.
+6. قِس: نسبة التحصيل الشهرية، وعمر الديون، ونسبة الالتزام بالجدولة.`,
+q: `متى يكون التذكير بالقسط أكثر فاعلية؟ | بعد شهر من التأخر | *قبل موعد القسط | عند نهاية الفصل | لا حاجة للتذكير
+متدرب متأخر شهرين ويطلب مهلة، ما الإجراء الصحيح؟ | توافق شفهياً | *ترفع طلب جدولة مكتوب لموافقة الإدارة | ترفض فوراً | تحرمه من الحضور
+أي سلوك ممنوع في التحصيل؟ | الاتصال في وقت مناسب | *مناقشة دين المتدرب أمام زملائه | إرسال تذكير مكتوب | عرض خطة سداد
+ما المؤشر الذي يقيس جودة التحصيل؟ | عدد الاتصالات فقط | *نسبة التحصيل وعمر الديون | عدد الطلاب | الإيرادات المتوقعة`,
+task: `اكتب رسالة تذكير ودية لمتدرب تأخر 10 أيام عن قسط، ثم رسالة ثانية لمتدرب متأخر شهرين تعرض عليه الجدولة.`},
+{step: 7, aud: ["finance"], min: 25, lim: 10, title: "ضريبة القيمة المضافة والفوترة الإلكترونية: الأساسيات",
+body: `1. نسبة ضريبة القيمة المضافة في المملكة 15%، وتُطبق على الخدمات الخاضعة وفق أنظمة هيئة الزكاة والضريبة والجمارك.
+2. الفاتورة الضريبية تتضمن بيانات المنشأة ورقمها الضريبي والتاريخ والمبلغ والضريبة.
+3. الفوترة الإلكترونية (فاتورة) تُلزم المنشآت المشمولة بإصدار الفواتير إلكترونياً وفق مراحل الهيئة.
+4. سند القبض يُصدر لكل مبلغ مستلم، والفاتورة للخدمة، ولا يُخلط بينهما.
+5. احتفظ بالمستندات المؤيدة للمدة النظامية.
+6. عند أي استثناء أو حالة غير واضحة: ارجع للمحاسب القانوني أو لإرشادات الهيئة، ولا تجتهد.`,
+q: `ما نسبة ضريبة القيمة المضافة في المملكة؟ | 5% | *15% | 10% | 20%
+ما الفرق بين سند القبض والفاتورة؟ | لا فرق | *السند لإثبات استلام مبلغ، والفاتورة للخدمة المقدمة | الفاتورة للنقد فقط | السند للشركات فقط
+واجهت حالة ضريبية غير واضحة، ماذا تفعل؟ | تجتهد برأيك | *ترجع للمحاسب القانوني أو إرشادات الهيئة | تتجاهل الضريبة | تسأل زميلاً في قسم آخر
+لماذا نحتفظ بالمستندات المؤيدة؟ | للزينة | *للمراجعة والالتزام بالمدة النظامية | لأنها مطلوبة داخلياً فقط | لا داعي`,
+task: `اشرح بلغتك لموظف جديد في 5 أسطر الفرق بين سند القبض والفاتورة الضريبية ومتى يصدر كل منهما.`},
+{step: 8, aud: ["finance"], min: 25, lim: 10, title: "الرقابة الداخلية ومنع الأخطاء والاحتيال",
+body: `1. فصل المهام: من يستلم المال لا يكون نفسه من يسجله ويعتمده.
+2. الاعتماد المزدوج للمبالغ الكبيرة والاستردادات.
+3. المطابقة الدورية: كشف البنك مع سجلات البوابة أسبوعياً.
+4. سجل التعديلات: أي تعديل على حساب متدرب يُسجل بسببه، ولا يُحذف أثره.
+5. الخصومات تُمنح وفق سياسة معتمدة، وليس بالمجاملة.
+6. الإشارات الحمراء: إيصال بلا مرجع بنكي، تعديل متكرر على نفس الحساب، استرداد لحساب غير حساب المتدرب.`,
+q: `ما المقصود بفصل المهام؟ | توزيع العمل بالتساوي | *ألا يجمع شخص واحد بين الاستلام والتسجيل والاعتماد | العمل في غرف منفصلة | إجازات متناوبة
+كم مرة يُنصح بمطابقة كشف البنك؟ | سنوياً | *دورياً (أسبوعياً مثلاً) | عند الطلب فقط | لا حاجة
+أي مما يلي إشارة حمراء؟ | إيصال بمرجع بنكي واضح | *طلب استرداد لحساب غير حساب المتدرب | دفعة في موعدها | خصم معتمد بسياسة
+متى يُمنح الخصم؟ | حسب العلاقة الشخصية | *وفق سياسة معتمدة وموثقة | لكل من يطلب | لا يُمنح أبداً`,
+task: `ارسم (بالكلمات) مسار صرف استرداد لمتدرب من الطلب إلى الصرف، ووضّح عند كل خطوة: من يقوم بها، وما الضابط الرقابي الذي يمنع الخطأ.`},
+{step: 9, aud: ["finance"], min: 25, lim: 10, title: "الموازنة والتدفق النقدي وتقارير الإدارة",
+body: `1. الموازنة خطة، والتقرير الشهري يقارن الفعلي بالمخطط ويشرح الفرق.
+2. التدفق النقدي: الإيرادات المتوقعة من الأقساط مقابل المصروفات الثابتة (رواتب، إيجار) بتواريخها.
+3. شهور الضغط: بداية الفصل (مصروفات) مقابل تأخر التحصيل؛ خطط لها مسبقاً.
+4. تقرير الإدارة الجيد: صفحة واحدة، أرقام رئيسة، اتجاه (أفضل/أسوأ)، وتوصية.
+5. الربحية لكل برنامج: الإيراد ناقص التكلفة المباشرة (المدرب، القاعة، المواد).
+6. لا تنتظر نهاية السنة: الانحراف الصغير يُعالج شهرياً قبل أن يكبر.`,
+q: `ماذا يقارن التقرير المالي الشهري؟ | الإيرادات بالسنة الماضية فقط | *الفعلي بالمخطط مع تفسير الفرق | المصروفات فقط | عدد الطلاب
+ما أهم ما يميز تقرير الإدارة الجيد؟ | طوله وتفاصيله | *أرقام رئيسة واتجاه وتوصية في صفحة واحدة | كثرة المخططات | لغة محاسبية معقدة
+كيف تُحسب ربحية برنامج تقريبياً؟ | عدد الطلاب × 2 | *الإيراد ناقص التكاليف المباشرة | الإيراد فقط | المصروفات العامة كلها
+متى يُعالج الانحراف عن الموازنة؟ | نهاية السنة | *شهرياً عند اكتشافه | لا يُعالج | عند زيارة المراجع`,
+task: `اكتب تقرير إدارة مختصراً (5 أسطر) لشهر افتراضي: التحصيل 82% من المخطط، والمصروفات ضمن الموازنة، مع توصية واحدة.`},
+{step: 10, aud: ["finance"], min: 30, lim: 10, title: "الشريك المالي للإدارة (مشروع التخرج من المسار)",
+body: `المالي المحترف لا يكتفي بالتسجيل؛ يساعد الإدارة على القرار.
+1. حوّل الأرقام إلى قرار: هل نفتح شعبة جديدة؟ هل الخصم مجدٍ؟
+2. سيناريوهات «ماذا لو»: لو زاد التسجيل 10%، لو تأخر التحصيل شهراً.
+3. المخاطر المالية: تركز الإيرادات في برنامج واحد، تراكم المتأخرات.
+4. التحسين: أتمتة التذكير، وتقليل الدفع النقدي، وتحسين خطط السداد.
+5. التوثيق والشفافية تبني ثقة المالك والجهات الرقابية.
+6. التعلم المستمر في الأنظمة المالية والضريبية.`,
+q: `ما دور «الشريك المالي» للإدارة؟ | التسجيل فقط | *تحويل الأرقام إلى توصيات تدعم القرار | رفض كل المصروفات | إعداد الرواتب فقط
+ما فائدة سيناريو «ماذا لو»؟ | تسلية | *معرفة أثر التغيرات المحتملة قبل حدوثها | تأجيل القرار | لا فائدة
+أي مما يلي خطر مالي؟ | تنوع البرامج | *تركز الإيرادات في برنامج واحد | تحصيل منتظم | احتياطي نقدي
+ما الذي يبني ثقة المالك؟ | الأرقام المتفائلة | *التوثيق والشفافية | تقليل التقارير | إخفاء المشكلات`,
+task: `مشروع التخرج: اقترح تحسيناً مالياً واحداً للمعهد (مثل تقليل المتأخرات)، مع أثره المتوقع بالأرقام التقريبية، والمسؤول، والموعد، والمؤشر.`},
+);
+TRAIN_BANK.push(
+/* ---------- القبول والتسجيل وخدمة العملاء ---------- */
+{step: 5, aud: ["admission"], min: 20, lim: 8, title: "القبول في البوابة: من أول تواصل إلى التحويل للمالية",
+body: `1. الطلبات تصل من رابط التقديم أو تُدخل من المكتب، وتظهر في «القبول والتسجيل».
+2. افتح الطلب وراجع المستندات، وتواصل مع المتقدم من «الردود الجاهزة».
+3. سجّل نتيجة كل اتصال بالأزرار: «رد وتكلمنا»، «ما رد»، «يبي نتصل لاحقاً»؛ وحدد موعد المتابعة.
+4. «ما رد» تضع متابعة تلقائية لليوم التالي، ومتابعات اليوم تظهر في «📌 يومي».
+5. الطلب المكتمل: «تحويل للمالية»، ثم المالية تعتمد الرسوم، ثم الشؤون الأكاديمية تصدر الرقم.
+6. المتقدم الجديد الذي لم يُتواصل معه خلال يومين يظهر للإدارة كتصعيد.`,
+q: `اتصلت بمتقدم ولم يرد، ماذا يحدث عند تسجيل «ما رد»؟ | يُحذف الطلب | *توضع متابعة تلقائية لليوم التالي | يُحوّل للمالية | لا شيء
+متى تحوّل الطلب للمالية؟ | فور وصوله | *عند اكتمال الطلب ومستنداته | بعد إصدار الرقم | لا يُحوّل
+متى يظهر المتقدم كتصعيد للإدارة؟ | بعد ساعة | *إذا مر يومان دون تواصل | بعد أسبوع | لا يظهر
+من يصدر الرقم التدريبي للمتقدم؟ | القبول | *الشؤون الأكاديمية | المالية | الإدارة العامة`,
+task: `اكتب سجل متابعة لمتقدم افتراضي: 3 محاولات تواصل خلال أسبوع، مع ما ستكتبه في كل مرة وما الخطوة التالية.`},
+{step: 6, aud: ["admission"], min: 25, lim: 10, title: "البيع الاستشاري: كيف تساعد المتقدم يختار البرنامج المناسب",
+body: `البيع الاستشاري يعني أن تكون مستشاراً لا بائعاً: تفهم حاجة الشخص ثم تقترح ما يناسبه، حتى لو كان الجواب «هذا البرنامج لا يناسبك».
+1. اسأل قبل أن تعرض: ما هدفك؟ تعمل أو تبحث عن عمل؟ ما وقتك المتاح؟
+2. اربط البرنامج بالهدف: «لأنك تبي تشتغل في كذا، البرنامج هذا يعطيك…».
+3. الصدق: لا تبالغ، ولا تعد بما لا يملكه المعهد (وظيفة مضمونة، اعتماد لم يصدر).
+4. البرنامج غير المعتمد بعد يُقدّم بصيغة «قريباً، سجّل اهتمامك» فقط.
+5. الاعتراضات: السعر ← وضّح القيمة وخطط السداد؛ الوقت ← وضّح الجدول وخيار «عن بعد» إن وجد.
+6. أغلق بخطوة واضحة: رابط التقديم الآن، أو موعد متابعة محدد.`,
+q: `ما أول ما تفعله في البيع الاستشاري؟ | تعرض الأسعار | *تسأل عن هدف المتقدم وظروفه | ترسل رابط التقديم مباشرة | تذكر الخصومات
+متقدم يسأل عن برنامج لم يُعتمد بعد، ما الرد الصحيح؟ | نقول إنه معتمد | *«قريباً، سجّل اهتمامك» دون ادعاء الاعتماد | نرفض الحديث عنه | نعطيه موعد بدء مؤكد
+متقدم يقول إن السعر مرتفع، ما الأسلوب الأفضل؟ | تعطيه خصماً فوراً | *توضح القيمة وخطط السداد المتاحة | تنهي المكالمة | تقول إن غيرنا أغلى
+كيف تنهي المكالمة باحتراف؟ | «نتواصل معك» | *بخطوة محددة: رابط التقديم الآن أو موعد متابعة | بإرسال كل البروشورات | بدون خطوة`,
+task: `متقدم يعمل صباحاً ويريد برنامجاً يساعده على الترقية، ويقول إن وقته ضيق والسعر يهمه. اكتب حواراً قصيراً (6 جمل) توضح فيه أسئلتك واقتراحك وطريقة الإغلاق.`},
+{step: 7, aud: ["admission"], min: 25, lim: 10, title: "مهارات الاتصال الهاتفي والواتساب الاحترافي",
+body: `1. الدقائق الأولى: تحية، تعريف بالاسم والمعهد، وسبب الاتصال في جملة.
+2. نبرة الصوت: ابتسم وأنت تتكلم، فالابتسامة تُسمع.
+3. الواتساب: رسالة قصيرة، فقرة لكل فكرة، بلا رسائل صوتية طويلة، ورد خلال ساعات العمل.
+4. لا ترسل كل شيء مرة واحدة: معلومة واحدة ثم سؤال.
+5. أوقات التواصل المناسبة، واحترام طلب «لا تتصلوا».
+6. سجّل كل تواصل في البوابة حتى لو كان عبر الواتساب.`,
+q: `ما الذي يجب أن يُقال في بداية المكالمة؟ | الأسعار | *التحية والتعريف بنفسك والمعهد وسبب الاتصال | العروض | لا شيء
+أي أسلوب أفضل في الواتساب؟ | رسالة صوتية مدتها 5 دقائق | *رسائل قصيرة واضحة بفقرة لكل فكرة | 10 صور دفعة واحدة | الرد بعد يومين
+متقدم طلب عدم الاتصال به، ماذا تفعل؟ | تستمر بالاتصال | *تحترم طلبه وتسجله في ملفه | ترسل له رسائل بدلاً من ذلك | تعطي رقمه لزميل
+تواصلت مع متقدم عبر الواتساب، هل تسجله في البوابة؟ | لا داعي | *نعم، كل تواصل يُسجل | فقط إذا سجّل | فقط إذا اشتكى`,
+task: `اكتب أول رسالة واتساب لمتقدم ملأ نموذج التقديم أمس ولم يكمل المستندات، بشرط ألا تتجاوز 4 أسطر وتنتهي بسؤال.`},
+{step: 8, aud: ["admission"], min: 25, lim: 10, title: "إدارة الاعتراضات وتحويل المتردد إلى مسجّل",
+body: `1. الاعتراض علامة اهتمام، لا رفض.
+2. اسمع الاعتراض كاملاً، ثم أعد صياغته: «يعني اللي يهمك هو…».
+3. اسأل عن السبب الحقيقي: كثير من «أفكر» تعني «السعر» أو «الوقت».
+4. أجب بالدليل: جدول، خطة سداد، تجربة خريج حقيقية (دون اختلاق).
+5. لا تضغط؛ المتقدم المضغوط ينسحب بعد التسجيل.
+6. حدد متابعة بموعد، ولا تترك المتردد بلا خطوة.`,
+q: `ماذا يعني اعتراض المتقدم غالباً؟ | رفض نهائي | *اهتمام يحتاج توضيحاً | عدم احترام | يجب إنهاء المكالمة
+متقدم قال «أفكر وأرد عليك»، ما الأفضل؟ | تنتظره | *تسأل بلطف عما يحتاج التفكير فيه وتحدد موعد متابعة | تضغط عليه ليسجل الآن | تحذف طلبه
+هل يجوز ذكر تجربة خريج للإقناع؟ | نعم ولو كانت مختلقة | *نعم إذا كانت حقيقية وبإذنه | لا أبداً | فقط في الإعلانات
+لماذا لا نضغط على المتقدم؟ | لأنه ممنوع نظاماً | *لأن المسجل تحت الضغط ينسحب غالباً لاحقاً | لأنه يضيع الوقت | لا سبب`,
+task: `اكتب ردك على ثلاثة اعتراضات: «السعر غالي»، «ما عندي وقت»، «أخاف ما أستفيد»، بجملتين لكل اعتراض.`},
+{step: 9, aud: ["admission"], min: 25, lim: 10, title: "قياس أداء القبول: قمع التحويل والمصادر",
+body: `1. القمع: متقدم ← تم التواصل ← مكتمل ← مسجّل. انظر أين يتسرب أكثر الناس.
+2. نسبة التحويل = المسجلون ÷ المتقدمون خلال فترة.
+3. سرعة الاستجابة تؤثر بقوة: المتقدم الذي يُتصل به في نفس اليوم أقرب للتسجيل.
+4. المصادر: «روابط الإعلانات» تكشف أي منصة تجيب تسجيلاً فعلياً لا مشاهدات.
+5. شارك التسويق بما تسمعه من المتقدمين: الأسئلة المتكررة، والاعتراضات.
+6. هدف شهري واقعي، ومراجعة أسبوعية.`,
+q: `كيف تحسب نسبة التحويل؟ | المتقدمون ÷ المسجلين | *المسجلون ÷ المتقدمين خلال الفترة | عدد المكالمات ÷ المسجلين | الإيرادات ÷ الطلاب
+ما أثر الاتصال بالمتقدم في نفس اليوم؟ | لا أثر | *يرفع احتمال تسجيله | يزعجه دائماً | يقلل التسجيل
+ما فائدة روابط الإعلانات؟ | تجميل الإعلان | *معرفة أي منصة تجلب تسجيلاً فعلياً | زيادة المشاهدات | لا فائدة
+ما الذي تشاركه مع التسويق؟ | لا شيء | *الأسئلة والاعتراضات المتكررة من المتقدمين | أرقام جوالاتهم | رأيك الشخصي فقط`,
+task: `من أرقام افتراضية: 120 متقدماً، تواصلت مع 90، اكتمل 50، سجّل 30. احسب نسبة التحويل، وحدد أكبر مرحلة تسرب، واقترح إجراءين.`},
+{step: 10, aud: ["admission"], min: 30, lim: 10, title: "تجربة المتقدم المتميزة (مشروع التخرج من المسار)",
+body: `1. ارسم رحلة المتقدم من أول إعلان إلى أول محاضرة.
+2. حدد «لحظات الحقيقة»: أول رد، أول اتصال، يوم الدفع، أول يوم دراسة.
+3. لكل لحظة: ما الذي يقلقه؟ وما الذي يفرحه؟
+4. أزل العوائق: مستند غير واضح، انتظار طويل، معلومات متضاربة.
+5. وحّد الرسائل عبر الردود الجاهزة ودليل القسم.
+6. قِس الرضا وتعلم من المنسحبين قبل التسجيل.`,
+q: `ما المقصود بـ«لحظات الحقيقة»؟ | لحظات الدفع فقط | *نقاط تواصل حاسمة تبني انطباع المتقدم | أخطاء الموظفين | المواعيد الرسمية
+كيف نوحد رسائل القسم؟ | كل موظف بأسلوبه | *الردود الجاهزة ودليل القسم | بالحفظ | لا حاجة
+ممن نتعلم أكثر لتحسين التجربة؟ | المسجلين فقط | *المنسحبين قبل التسجيل أيضاً | الإدارة فقط | المنافسين فقط
+ما أول خطوة لتحسين التجربة؟ | تغيير الأسعار | *رسم رحلة المتقدم كاملة | زيادة الإعلانات | توظيف موظفين`,
+task: `مشروع التخرج: ارسم رحلة المتقدم في 6 محطات، وحدد عائقاً واحداً في محطة منها، واقترح حلاً بمالك وموعد ومؤشر.`},
+
+/* ---------- التسويق والعلاقات العامة ---------- */
+{step: 5, aud: ["business"], min: 20, lim: 8, title: "التسويق في البوابة: المحتوى والروابط والشركاء والجهات",
+body: `1. «🗓 تقويم المحتوى»: كل منشور بتاريخه ومنصته ونصه، ويُعلّم «منشور» مع رابطه بعد النشر.
+2. «🔗 روابط الإعلانات»: رابط وQR لكل برنامج ومنصة، ويظهر لكل مصدر عدد الطلبات والتسجيل الفعلي.
+3. «🤝 الشركاء والمسوّقين»: رابط خاص لكل شريك، وإرساله بالواتساب، ومتابعة من سجّل عن طريقه.
+4. «🏢 الجهات والشركات»: كل جهة بمرحلتها وموعد متابعتها، وعرض سعر قابل للطباعة.
+5. الإعلان بلا رابط تتبع لا يمكن قياسه.
+6. هوية المعهد التسويقية ذهبي/بيج وبني؛ ومسلسلات الحساب المستقل لها ألوانها.`,
+q: `لماذا نستخدم رابط الإعلان الخاص بكل منصة؟ | لأنه أجمل | *لقياس أي منصة تجلب تسجيلاً فعلياً | لأنه أقصر | لا سبب
+بعد نشر منشور، ماذا تفعل في التقويم؟ | لا شيء | *تعلّمه «منشور» وتضيف رابطه | تحذفه | تنقله للأسبوع القادم
+أين تتابع جهة تفاوض معها المعهد؟ | في دفتر | *في «الجهات والشركات» مع موعد المتابعة | في الواتساب | في البريد فقط
+ما الفائدة من رابط الشريك الخاص؟ | تزيين | *احتساب المتقدمين عن طريقه بدقة | زيادة العمولة | لا فائدة`,
+task: `خطط لأسبوع محتوى: 3 منشورات (العنوان، المنصة، اليوم، فكرة النص) مع رابط الإعلان الذي ستستخدمه لكل منشور.`},
+{step: 6, aud: ["business"], min: 25, lim: 10, title: "أساسيات التسويق الرقمي وقمع العميل",
+body: `1. القمع: وعي ← اهتمام ← تفكير ← تقديم ← تسجيل.
+2. لكل مرحلة محتوى: مقاطع توعوية للوعي، شرح البرنامج للاهتمام، تجارب وأسئلة شائعة للتفكير، ورابط واضح للتقديم.
+3. الجمهور قبل المنصة: من نستهدف؟ أين يقضي وقته؟
+4. الرسالة: مشكلة الجمهور ← الحل ← الدليل ← الدعوة لإجراء.
+5. الأرقام التي تهم: تكلفة الطلب، ونسبة التحويل، لا الإعجابات وحدها.
+6. الاختبار: جرّب نسختين من الإعلان وقارن.`,
+q: `ما ترتيب مراحل القمع؟ | تسجيل ← وعي | *وعي ← اهتمام ← تفكير ← تقديم ← تسجيل | اهتمام ← تسجيل ← وعي | لا ترتيب
+بماذا نبدأ قبل اختيار المنصة؟ | الميزانية | *تحديد الجمهور المستهدف | التصميم | عدد المتابعين
+أي رقم أهم لنجاح حملة تسجيل؟ | عدد الإعجابات | *تكلفة الطلب ونسبة التحويل للتسجيل | عدد المشاركات | عدد التعليقات
+ما فائدة اختبار نسختين من الإعلان؟ | مضاعفة التكلفة | *معرفة أي صياغة أو تصميم يحقق نتيجة أفضل | لا فائدة | إرضاء الإدارة`,
+task: `اختر برنامجاً من برامج المعهد، وحدد جمهوره، واكتب نص إعلان من 4 أسطر يتبع: المشكلة ← الحل ← الدليل ← الدعوة.`},
+{step: 7, aud: ["business"], min: 25, lim: 10, title: "صناعة المحتوى والقصة والهوية البصرية",
+body: `1. المحتوى القيّم أولاً: علّم الناس شيئاً مفيداً، فيثقون بك قبل أن تبيعهم.
+2. القصة: شخصية ← تحدٍ ← تحول ← نتيجة.
+3. المقاطع القصيرة: الثواني الثلاث الأولى تحدد المشاهدة؛ ابدأ بسؤال أو مفاجأة.
+4. الهوية البصرية ثابتة: الألوان والخط والشعار؛ التكرار يبني التعرف.
+5. الدقة: المعلومات القانونية والتقنية تُراجع، ولا تُستخدم عبارات مطلقة مثل «الأول» أو «الوحيد» دون إثبات.
+6. لا تنشر شهادات أو آراء مختلقة، ولا صور أشخاص دون إذنهم.`,
+q: `ما أهم جزء في المقطع القصير؟ | النهاية | *الثواني الأولى | الموسيقى | الوصف
+لماذا نتجنب عبارة «المعهد الأول في المنطقة»؟ | لأنها طويلة | *لأنها ادعاء مطلق يحتاج إثباتاً | لأنها ضعيفة | لا داعي لتجنبها
+هل يجوز كتابة رأي متدرب لم يقله لتشجيع التسجيل؟ | نعم إذا كان إيجابياً | *لا، الشهادات المختلقة ممنوعة | نعم بدون اسم | فقط في الستوري
+ما فائدة ثبات الهوية البصرية؟ | تقليل الجهد فقط | *بناء التعرف على المعهد مع التكرار | لا فائدة | إرضاء المصمم`,
+task: `اكتب سيناريو مقطع قصير (30 ثانية) من 5 لقطات بأسلوب القصة (شخصية ← تحدٍ ← تحول ← نتيجة) عن أحد برامج المعهد، دون ادعاءات مطلقة.`},
+{step: 8, aud: ["business"], min: 25, lim: 10, title: "الشراكات والعلاقات العامة مع الجهات",
+body: `1. خريطة الجهات: جامعات، غرف تجارية، شركات، جهات حكومية؛ وما الفائدة المتبادلة مع كل منها.
+2. الشراكة الناجحة تحقق قيمة للطرفين: خصومات لمنسوبيهم، تدريب مخصص، فعاليات مشتركة.
+3. ملف التعريف: من نحن، برامجنا، نتائجنا، وعرض الشراكة في صفحتين.
+4. المتابعة المنظمة: كل جهة لها مرحلة وموعد متابعة في البوابة.
+5. العقد عند الشؤون القانونية قبل التنفيذ.
+6. الفعاليات والبوثات: هدف واضح (عدد طلبات)، ومواد جاهزة، ومتابعة بعدها خلال 48 ساعة.`,
+q: `ما شرط الشراكة الناجحة؟ | تفيد المعهد فقط | *تحقق قيمة للطرفين | تكون مجانية | تكون مع جهة حكومية فقط
+متى تُتابع الزوار بعد فعالية أو بوث؟ | بعد شهر | *خلال 48 ساعة | لا حاجة | عند انتهاء الفصل
+من يراجع عقد الشراكة قبل التنفيذ؟ | التسويق | *الشؤون القانونية | المالية فقط | لا أحد
+أين تحفظ مرحلة كل جهة وموعد متابعتها؟ | في الذاكرة | *في «الجهات والشركات» بالبوابة | في ورقة | في الواتساب`,
+task: `اكتب مقترح شراكة مختصراً (6 أسطر) لجهة في حائل: الجهة، الفائدة لها، الفائدة للمعهد، العرض، والخطوة التالية.`},
+{step: 9, aud: ["business"], min: 25, lim: 10, title: "قياس العائد التسويقي وتقارير الأداء",
+body: `1. العائد = التسجيلات الناتجة ÷ التكلفة، لا الوصول والمشاهدات.
+2. لوحة شهرية: الطلبات حسب المصدر، والتسجيل الفعلي، وتكلفة الطلب، وأداء كل شريك.
+3. قارن الشهر بالشهر السابق، وفسّر الفرق.
+4. أوقف ما لا ينجح، وضاعف ما ينجح.
+5. انتبه للبيانات غير المحددة: «غير محدد» يقل كلما استُخدمت روابط التتبع.
+6. التقرير الجيد ينتهي بقرار: ماذا سنغير الشهر القادم؟`,
+q: `كيف يُقاس العائد التسويقي الحقيقي؟ | بعدد المشاهدات | *بالتسجيلات الناتجة مقارنة بالتكلفة | بعدد المتابعين | بعدد المنشورات
+منصة تجلب مشاهدات كثيرة ولا تسجيل، ما القرار؟ | زيادة ميزانيتها | *مراجعة المحتوى والاستهداف أو تقليل الصرف عليها | تجاهل الأمر | إيقاف كل الإعلانات
+كيف نقلل نسبة «غير محدد» في مصادر المتقدمين؟ | نسأل الإدارة | *باستخدام روابط التتبع في كل إعلان | بحذفها | لا يمكن
+بماذا ينتهي التقرير الشهري الجيد؟ | بشكر الفريق | *بقرار أو تغيير للشهر القادم | بالأرقام فقط | بصور المنشورات`,
+task: `من أرقام افتراضية: سناب 40 طلباً و4 تسجيلات بتكلفة 2000، تيك توك 25 طلباً و6 تسجيلات بتكلفة 1500. احسب تكلفة التسجيل لكل منصة واكتب قرارك.`},
+{step: 10, aud: ["business"], min: 30, lim: 10, title: "استراتيجية النمو والسمعة (مشروع التخرج من المسار)",
+body: `1. حدد الهدف: عدد تسجيلات الفصل القادم، وبرنامج الأولوية.
+2. حلل: أين جمهورنا؟ ماذا يقول عنا الناس؟ ماذا يقدم المنافسون؟
+3. اختر 2–3 قنوات تركز عليها بدل التشتت.
+4. السمعة: الرد على التقييمات باحترام، وطلب التقييم من المتدربين الراضين.
+5. الشراكات قناة نمو مستدامة.
+6. خطة ربع سنوية بمالك ومؤشر لكل بند.`,
+q: `كم قناة يُنصح بالتركيز عليها؟ | كل القنوات | *2–3 قنوات مختارة | قناة واحدة دائماً | لا يهم
+تقييم سلبي في خرائط جوجل، ما التصرف الصحيح؟ | حذفه أو تجاهله | *الرد باحترام وعرض الحل | الرد بحدة | طلب تقييمات وهمية
+ممن نطلب التقييم؟ | من الموظفين | *من المتدربين الراضين | من أي أحد | من حسابات وهمية
+ما الذي يجعل الخطة قابلة للتنفيذ؟ | طولها | *مالك ومؤشر لكل بند | كثرة الأفكار | ميزانية مفتوحة`,
+task: `مشروع التخرج: اكتب خطة نمو لربع سنة لبرنامج واحد: الهدف بالرقم، القناتان الرئيسيتان، 3 إجراءات بمالك وموعد، ومؤشر النجاح.`},
+);
+TRAIN_BANK.push(
+/* ---------- الموارد البشرية ---------- */
+{step: 5, aud: ["hr"], min: 20, lim: 8, title: "الموارد البشرية في البوابة: الحضور والإجازات والتدريب",
+body: `1. «الحضور والانصراف»: يصل من جهاز البصمة، وتراجعه يومياً.
+2. ساعات مختلفة لبعض الأيام: من «تعديل موظف» ← «ساعات مختلفة لبعض الأيام»، مع إبقاء اليوم معلّماً في أيام الدوام.
+3. تغيير دوام عدة موظفين (رمضان مثلاً) يغلب على الأيام الخاصة طوال فترته.
+4. «طلبات الإجازة» تمر عليك للاعتماد.
+5. «🎓 اعتماد التدريب»: تراجع اختبارات الموظفين والمدربين وتعتمدها، ولا تطلع الشهادة إلا بعد اعتمادك.
+6. ملف الموظف: الهوية والعقد والراتب والإجازات، وبياناته سرية.`,
+q: `موظف يداوم الاثنين بساعات مختلفة، كيف تضبطها؟ | تلغي الاثنين من أيام الدوام | *تبقي الاثنين معلّماً وتحدد ساعاته في «ساعات مختلفة لبعض الأيام» | تغير ساعات كل الأيام | لا يمكن
+متى تطلع شهادة التدريب الداخلي للموظف؟ | بعد الاختبار مباشرة | *بعد اعتماد الموارد البشرية | بعد أسبوع تلقائياً | عند طلب المدير
+دوام رمضان لعدة موظفين، ما أثره على الأيام الخاصة؟ | لا أثر | *يغلب عليها طوال فترته ثم تعود | يحذفها نهائياً | يضاعفها
+بيانات ملف الموظف، من يطّلع عليها؟ | كل الأقسام | *الموارد البشرية والإدارة بحسب الصلاحية | الزملاء | أي أحد يطلب`,
+task: `اكتب خطوات ضبط دوام موظف يداوم الأحد–الخميس من 8 إلى 4، والخميس من 8 إلى 12، كما ستنفذها في البوابة.`},
+{step: 6, aud: ["hr"], min: 25, lim: 10, title: "أساسيات نظام العمل السعودي للموظف المختص",
+body: `هذه أساسيات للتوعية، وعند أي حالة محددة يُرجع لنص النظام والجهة المختصة.
+1. العقد مكتوب ويحدد الأجر والمدة والمهام.
+2. فترة التجربة محددة بالنظام والعقد.
+3. ساعات العمل والإجازات (السنوية والمرضية وغيرها) منظمة بالنظام.
+4. الأجر يُصرف في موعده، والخصم له ضوابط نظامية.
+5. الإنذارات والجزاءات وفق لائحة تنظيم العمل المعتمدة، وبإجراء موثق يتيح للموظف إبداء أقواله.
+6. التوثيق الدقيق يحمي الطرفين.`,
+q: `عند حالة عمالية محددة غير واضحة، ماذا تفعل؟ | تجتهد | *ترجع لنص النظام والجهة المختصة أو المستشار القانوني | تسأل الموظف | تتجاهل
+ما شرط إيقاع الجزاء على الموظف؟ | قرار شفهي | *إجراء موثق وفق اللائحة يتيح له إبداء أقواله | خصم مباشر | تشهير
+لماذا يُكتب العقد؟ | شكلياً | *لتحديد الأجر والمدة والمهام وحماية الطرفين | للأرشيف فقط | لا حاجة
+الخصم من الأجر، كيف يتم؟ | حسب رأي المدير | *وفق الضوابط النظامية | دون حدود | لا يجوز أبداً`,
+task: `اكتب خطوات التعامل مع موظف تكرر تأخره ثلاث مرات هذا الشهر، من أول تنبيه إلى الإجراء الموثق، بأسلوب عادل.`},
+{step: 7, aud: ["hr"], min: 25, lim: 10, title: "إدارة الأداء والأهداف الذكية",
+body: `1. الهدف الذكي SMART: محدد، قابل للقياس، قابل للتحقيق، مرتبط بالعمل، ومحدد بزمن.
+2. التقييم ليس حدثاً سنوياً؛ متابعة شهرية قصيرة أنفع.
+3. استخدم بيانات البوابة: إنجاز المهام في وقتها، رضا المستفيدين، شهادات التدريب.
+4. التغذية الراجعة: موقف ← أثر ← اقتراح (SBI).
+5. فرّق بين ضعف القدرة (يحتاج تدريباً) وضعف الالتزام (يحتاج حواراً وإجراءً).
+6. كافئ الإنجاز علناً، وانتقد على انفراد.`,
+q: `أي هدف «ذكي»؟ | تحسين الأداء | *رفع نسبة الرد على الطلبات خلال يومين إلى 90% بنهاية الفصل | العمل بجد | خدمة الطلاب
+ما صيغة SBI للتغذية الراجعة؟ | سلبي ← إيجابي | *موقف ← أثر ← اقتراح | لوم ← عقوبة | شكر فقط
+موظف لا يعرف استخدام أداة مهمة، ما المناسب؟ | إنذار | *تدريب ومتابعة | تجاهل | نقل
+أين يكون النقد؟ | أمام الزملاء | *على انفراد | في القروب | بالبريد للجميع`,
+task: `اكتب 3 أهداف ذكية لموظف في قسم القبول، ولكل هدف: المؤشر، الرقم المستهدف، ومصدر قياسه في البوابة.`},
+{step: 8, aud: ["hr"], min: 25, lim: 10, title: "التوظيف والتهيئة الفعالة للموظف الجديد",
+body: `1. الوصف الوظيفي الواضح قبل الإعلان: المهام، المهارات، المؤشرات.
+2. المقابلة المنظمة: نفس الأسئلة لكل المرشحين، ومعايير تقييم مكتوبة.
+3. أسئلة السلوك: «احكِ لي عن موقف…» تكشف أكثر من الأسئلة النظرية.
+4. التهيئة: أول أسبوع مخطط: تعريف، حساب البوابة، دليل القسم، مسار التدريب.
+5. الزميل المرشد للأسابيع الأولى.
+6. مراجعة بعد 30 و90 يوماً.`,
+q: `ما ميزة المقابلة المنظمة؟ | قصرها | *عدالة المقارنة بين المرشحين بمعايير موحدة | أنها ودية | لا ميزة
+أي سؤال أقوى في المقابلة؟ | هل أنت مجتهد؟ | *احكِ لي عن موقف تعاملت فيه مع عميل غاضب | ما عيوبك؟ | هل تحب العمل؟
+ماذا يتضمن أسبوع التهيئة؟ | لا شيء محدد | *التعريف وحساب البوابة ودليل القسم ومسار التدريب | العمل مباشرة | قراءة اللائحة فقط
+متى تُراجع تجربة الموظف الجديد؟ | بعد سنة | *بعد 30 و90 يوماً | عند خطئه | لا تُراجع`,
+task: `صمم برنامج تهيئة لموظف جديد في المالية لأول 5 أيام، يوماً بيوم، مع المسؤول عن كل يوم.`},
+{step: 9, aud: ["hr"], min: 25, lim: 10, title: "بيئة العمل والاحتفاظ بالموظفين",
+body: `1. تكلفة دوران الموظفين عالية: توظيف وتدريب وفقد خبرة.
+2. أسباب المغادرة الشائعة: غياب التقدير، عدم وضوح المسار، ضغط غير منظم، علاقة سيئة بالمسؤول.
+3. مقابلة البقاء: اسأل الموظف الجيد «ما الذي يبقيك؟ وما الذي قد يجعلك تغادر؟».
+4. مسار التطور: شهادات التدريب الداخلي ومسؤوليات متدرجة.
+5. العدالة والشفافية في القرارات.
+6. مقابلة الخروج تكشف المشكلات المتكررة.`,
+q: `ما «مقابلة البقاء»؟ | مقابلة قبل الفصل | *سؤال الموظف الجيد عما يبقيه وما قد يدفعه للمغادرة | مقابلة توظيف | اجتماع سنوي
+أي مما يلي سبب شائع للمغادرة؟ | الإجازات الكثيرة | *غياب التقدير وعدم وضوح المسار | التدريب | الأهداف الواضحة
+ما فائدة مقابلة الخروج؟ | التوديع فقط | *كشف أسباب المغادرة المتكررة لمعالجتها | لا فائدة | محاسبة الموظف
+كيف يدعم التدريب الداخلي الاحتفاظ؟ | يزيد الضغط | *يوضح مسار التطور ويُشعر الموظف بالاستثمار فيه | لا علاقة | يكلف فقط`,
+task: `اكتب 5 أسئلة لمقابلة بقاء مع موظف متميز، وسؤالين لمقابلة خروج.`},
+{step: 10, aud: ["hr"], min: 30, lim: 10, title: "شريك الإدارة في رأس المال البشري (مشروع التخرج من المسار)",
+body: `1. اربط خطط الموارد البشرية بأهداف المعهد.
+2. مؤشرات: الدوران، الغياب، إنجاز التدريب، رضا الموظفين.
+3. خطة تطوير لكل قسم مبنية على المسارات التدريبية.
+4. سياسات مكتوبة وواضحة ومحدثة.
+5. ثقافة: تقدير، وعدالة، ووضوح.
+6. تقرير ربع سنوي للإدارة بقرار مقترح.`,
+q: `أي مؤشر يعكس صحة بيئة العمل؟ | عدد الموظفين | *معدل دوران الموظفين | حجم المكتب | عدد الاجتماعات
+على ماذا تُبنى خطة تطوير القسم؟ | رغبة المدير | *احتياج القسم والمسارات التدريبية | ميزانية فقط | الصدفة
+ما الذي يجعل السياسة فعالة؟ | طولها | *أن تكون مكتوبة وواضحة ومحدثة | سريتها | كثرة العقوبات
+بماذا ينتهي تقرير الموارد البشرية للإدارة؟ | بالأرقام فقط | *بقرار أو توصية مقترحة | بشكر | بلا شيء`,
+task: `مشروع التخرج: اقترح مبادرة واحدة لرفع رضا الموظفين أو تقليل الدوران: المشكلة، المبادرة، التكلفة التقريبية، المؤشر، والموعد.`},
+
+/* ---------- القسم التقني ---------- */
+{step: 5, aud: ["tech"], min: 20, lim: 8, title: "الدعم التقني في البوابة: البلاغات والاستجابة",
+body: `1. «البلاغات التقنية»: كل بلاغ يُستلم ويُرد عليه ويُغلق عند حله.
+2. البلاغ المفتوح أكثر من يومين يظهر للإدارة تصعيداً.
+3. صنّف: عاجل يمنع العمل، مهم، تحسين.
+4. اطلب لقطة شاشة وخطوات التكرار قبل البدء.
+5. وثّق الحل؛ تكرار المشكلة نفسها يعني حاجة لحل جذري.
+6. لا تطلب كلمة مرور المستخدم أبداً.`,
+q: `متى يظهر البلاغ للإدارة كتصعيد؟ | فوراً | *إذا بقي مفتوحاً أكثر من يومين | بعد أسبوع | لا يظهر
+ما أول ما تطلبه من صاحب البلاغ؟ | كلمة مروره | *لقطة شاشة وخطوات تكرار المشكلة | الانتظار | إعادة تشغيل الجهاز فقط
+مشكلة تكررت 5 مرات هذا الشهر، ماذا يعني ذلك؟ | صدفة | *تحتاج حلاً جذرياً لا حلاً مؤقتاً | خطأ المستخدمين | لا شيء
+هل تطلب كلمة مرور المستخدم لحل مشكلته؟ | نعم دائماً | *لا أبداً | إذا كان مستعجلاً | إذا كان مديراً`,
+task: `اكتب قالب رد على بلاغ «البوابة ما تفتح عندي» يتضمن الأسئلة الأساسية لتشخيص المشكلة.`},
+{step: 6, aud: ["tech"], min: 25, lim: 10, title: "الأمن السيبراني اليومي وحماية الحسابات",
+body: `1. كلمات مرور قوية وفريدة، والتحقق بخطوتين حيث يتوفر.
+2. التصيد: رابط غريب، استعجال، طلب بيانات ← توقف وتحقق.
+3. التحديثات الأمنية تُثبّت بلا تأجيل طويل.
+4. أقل صلاحية لازمة لكل حساب.
+5. النسخ الاحتياطي دوري ويُختبر الاسترجاع منه.
+6. الأسرار (المفاتيح وكلمات المرور) لا تُرسل في المحادثات ولا تُرفع في المستودعات.`,
+q: `رسالة تطلب تحديث بيانات الحساب عبر رابط عاجل، ما هي غالباً؟ | تنبيه رسمي | *محاولة تصيد | عرض ترويجي | تحديث النظام
+ما مبدأ «أقل صلاحية»؟ | كل الموظفين مدراء | *كل حساب يأخذ الصلاحية اللازمة فقط | لا صلاحيات | صلاحيات مؤقتة للجميع
+ما فائدة اختبار الاسترجاع من النسخة الاحتياطية؟ | لا فائدة | *التأكد أن النسخة صالحة فعلاً عند الحاجة | تسريع الجهاز | توفير المساحة
+أين تُحفظ مفاتيح الأنظمة؟ | في قروب القسم | *في مخزن أسرار آمن لا في المحادثات أو المستودعات | في ملف نصي على سطح المكتب | في البريد`,
+task: `اكتب رسالة توعوية قصيرة للموظفين (5 أسطر) عن كيف يكتشفون رسالة تصيد، بأسلوب بسيط.`},
+{step: 7, aud: ["tech"], min: 25, lim: 10, title: "الاستجابة للحوادث الأمنية",
+body: `1. المراحل: الاكتشاف ← الاحتواء ← المعالجة ← الاستعادة ← الدروس المستفادة.
+2. الاحتواء أولاً: عزل الجهاز أو الحساب المخترق قبل التحقيق الطويل.
+3. وثّق كل شيء بالوقت.
+4. أبلغ الإدارة فوراً، والبيانات الشخصية المتأثرة لها إجراءات إبلاغ نظامية.
+5. لا تحذف الأدلة.
+6. بعد الحادثة: ما الذي سمح بوقوعها؟ وكيف نمنع تكرارها؟`,
+q: `ما أول مرحلة بعد اكتشاف الحادثة؟ | الاستعادة | *الاحتواء بعزل المصدر | الدروس المستفادة | التجاهل
+اكتشفت دخولاً غير مصرح، ماذا تفعل بالسجلات؟ | تحذفها | *تحفظها كأدلة | تعدلها | ترسلها للجميع
+متى تُبلغ الإدارة؟ | بعد الحل | *فوراً | نهاية الأسبوع | لا داعي
+ما هدف مرحلة الدروس المستفادة؟ | معاقبة المخطئ | *منع تكرار الحادثة | إغلاق الملف | لا شيء`,
+task: `سيناريو: موظف ضغط رابط تصيد وأدخل كلمة مرور حساب القسم. اكتب خطوات الاستجابة بالترتيب في أول ساعة.`},
+{step: 8, aud: ["tech"], min: 25, lim: 10, title: "إدارة الأنظمة والتكاليف السحابية",
+body: `1. راقب الاستهلاك: القراءات والكتابات والتخزين؛ الخطة المجانية لها حدود يومية، وتجاوزها قد يوقف الخدمة.
+2. صمم لتقليل القراءات: تحميل البيانات عند الحاجة، والتخزين المؤقت.
+3. تنبيهات الميزانية قبل الوصول للحد.
+4. توثيق الإعدادات والقواعد وأي تغيير عليها.
+5. بيئة تجربة قبل نشر التغييرات الكبيرة.
+6. خطة استمرارية: ماذا نفعل إذا توقف الخادم؟`,
+q: `ماذا يحدث إذا تجاوز الاستهلاك حد الخطة المجانية اليومي؟ | لا شيء | *قد تتوقف الخدمة حتى يبدأ اليوم الجديد | تزيد السرعة | تُحذف البيانات
+كيف تقلل القراءات؟ | فتح كل البيانات دائماً | *التحميل عند الحاجة والتخزين المؤقت | زيادة المستخدمين | لا يمكن
+ما فائدة تنبيه الميزانية؟ | زيادة التكلفة | *التنبيه قبل الوصول للحد | إيقاف الموقع | لا فائدة
+أين تجرب التغييرات الكبيرة؟ | على النظام الحي مباشرة | *في بيئة تجربة أولاً | لا تجربها | على جهاز المستخدم`,
+task: `اكتب 3 إجراءات تقلل استهلاك القراءات في البوابة، وكيف ستتابع الاستهلاك أسبوعياً.`},
+{step: 9, aud: ["tech"], min: 25, lim: 10, title: "تجربة المستخدم وتبسيط الأنظمة",
+body: `1. المستخدم لا يقرأ التعليمات؛ اجعل الخطوة التالية واضحة بنفسها.
+2. رسالة الخطأ الجيدة تقول ماذا حدث وماذا يفعل المستخدم.
+3. راقب أين يعلق الناس (البلاغات المتكررة) وبسّط تلك الشاشة.
+4. الجوال أولاً: أغلب المتدربين يستخدمون الجوال.
+5. الاتساق: نفس الكلمة لنفس الإجراء في كل الشاشات.
+6. جرّب مع مستخدم حقيقي قبل النشر.`,
+q: `ما صفة رسالة الخطأ الجيدة؟ | «حدث خطأ» فقط | *تقول ماذا حدث وماذا يفعل المستخدم | رمز تقني فقط | لا رسالة
+كيف تعرف أين يعلق المستخدمون؟ | التخمين | *من البلاغات المتكررة والملاحظة | لا يمكن | من المدير فقط
+لماذا «الجوال أولاً»؟ | لأنه أسهل | *لأن أغلب المتدربين يستخدمون الجوال | موضة | لا سبب
+قبل نشر شاشة جديدة، ما الأفضل؟ | النشر مباشرة | *تجربتها مع مستخدم حقيقي | انتظار الشكاوى | لا شيء`,
+task: `اختر رسالة خطأ أو شاشة في البوابة تراها غير واضحة، واقترح صياغة أو تصميماً أبسط مع السبب.`},
+{step: 10, aud: ["tech"], min: 30, lim: 10, title: "الحوكمة التقنية والتحول الرقمي (مشروع التخرج من المسار)",
+body: `1. سجل الأصول التقنية والحسابات والصلاحيات.
+2. مراجعة الصلاحيات دورياً وإلغاء غير المستخدم.
+3. سياسات: كلمات المرور، النسخ الاحتياطي، الأجهزة الشخصية.
+4. خارطة تحول رقمي: ما الإجراء الورقي التالي الذي نرقمنه؟
+5. قِس الأثر: وقت موفر، أخطاء أقل.
+6. التدريب المستمر للمستخدمين جزء من الأمن.`,
+q: `كم مرة تُراجع الصلاحيات؟ | عند التوظيف فقط | *دورياً | لا تُراجع | عند الاختراق فقط
+ما الذي نرقمنه أولاً؟ | أي شيء | *الإجراء الورقي الأكثر تكراراً وأثراً | الأقل استخداماً | لا شيء
+كيف يُقاس أثر الرقمنة؟ | بعدد الشاشات | *بالوقت الموفر وتقليل الأخطاء | بالتكلفة فقط | لا يُقاس
+لماذا تدريب المستخدمين جزء من الأمن؟ | ليس جزءاً | *لأن كثيراً من الحوادث تبدأ بخطأ بشري | لزيادة الوقت | لا علاقة`,
+task: `مشروع التخرج: اقترح إجراءً ورقياً أو يدوياً في المعهد يُرقمن، مع الخطوات، والقسم المستفيد، والأثر المتوقع، والمؤشر.`},
+);
+TRAIN_BANK.push(
+/* ---------- الشؤون الإدارية ---------- */
+{step: 5, aud: ["admaff"], min: 20, lim: 8, title: "الشؤون الإدارية في البوابة: الصيانة والمشتريات والقاعات والعهد",
+body: `1. كل طلب صيانة أو شراء أو حجز قاعة أو عهدة يصلك في تبويبه، والمتأخر يظهر في «📌 يومي».
+2. المشتريات بحدود: عرض سعر واحد للمبالغ الصغيرة، وثلاثة عروض واعتماد المدير التنفيذي لما فوقها، واعتماد المالك للمبالغ الأعلى وفق الدليل التنظيمي.
+3. العهدة تُسلم بسند يؤكد المستلم استلامه في البوابة.
+4. حجز القاعات يمنع التعارض، ويُطبع تأكيد الحجز.
+5. كل طلب يُغلق بتأكيد الإنجاز من صاحبه.
+6. النماذج المطبوعة تحمل الترويسة والتوقيع والختم.`,
+q: `طلب شراء بمبلغ كبير يتجاوز الحد الأدنى، ماذا يحتاج؟ | عرض سعر واحد | *ثلاثة عروض واعتماد حسب الحد | موافقة شفهية | لا شيء
+كيف تُثبت العهدة؟ | ورقة بخط اليد | *سند تسليم يؤكده المستلم في البوابة | رسالة واتساب | لا تُثبت
+متى يُغلق طلب الصيانة؟ | عند استلامه | *بعد تأكيد صاحب الطلب للإنجاز | بعد أسبوع | تلقائياً
+لماذا نحجز القاعات في البوابة؟ | للتسلية | *لمنع التعارض وتوثيق الحجز | لا داعي | للمالية`,
+task: `اكتب خطوات طلب شراء أجهزة بقيمة تتطلب ثلاثة عروض، من الطلب إلى الاستلام وتسجيل العهدة.`},
+{step: 6, aud: ["admaff"], min: 25, lim: 10, title: "إدارة المرافق والسلامة",
+body: `1. صيانة وقائية مجدولة أفضل من صيانة الأعطال.
+2. السلامة: طفايات صالحة، مخارج طوارئ مفتوحة، إسعافات أولية، تدريب إخلاء.
+3. جولة أسبوعية بقائمة تحقق.
+4. سجل الأعطال المتكررة يكشف الحاجة للاستبدال.
+5. النظافة وجاهزية القاعات قبل المحاضرات تؤثر في تجربة المتدرب.
+6. العقود مع المقاولين واضحة بمستوى خدمة ومدة استجابة.`,
+q: `أيهما أفضل غالباً؟ | انتظار العطل | *الصيانة الوقائية المجدولة | تجاهل الأعطال الصغيرة | الاستبدال الدائم
+مخرج الطوارئ مغلق بأثاث، ما التصرف؟ | تتركه | *تفتحه فوراً وتوثق | تنتظر الجولة الشهرية | تضع لافتة فقط
+ماذا يكشف سجل الأعطال المتكررة؟ | لا شيء | *الحاجة لاستبدال الجهاز أو حل جذري | إهمال الموظفين | جودة المقاول فقط
+ما الذي يجب أن يحدده عقد المقاول؟ | السعر فقط | *مستوى الخدمة ومدة الاستجابة | اسم المقاول فقط | لا شيء`,
+task: `صمم قائمة تحقق أسبوعية من 8 بنود لجولة المرافق والسلامة في المعهد.`},
+{step: 7, aud: ["admaff"], min: 25, lim: 10, title: "المشتريات الاحترافية والتفاوض مع الموردين",
+body: `1. حدد الاحتياج بدقة قبل طلب العروض.
+2. قارن العروض بمعايير مكتوبة: السعر، الجودة، الضمان، التسليم.
+3. التفاوض: اعرف حدك الأدنى، واطلب قيمة إضافية (ضمان، تركيب) لا خصماً فقط.
+4. تجنب تعارض المصالح: أفصح عن أي علاقة بالمورد.
+5. وثّق القرار وسببه.
+6. قيّم المورد بعد التوريد.`,
+q: `ما أساس مقارنة العروض؟ | الأرخص دائماً | *معايير مكتوبة: السعر والجودة والضمان والتسليم | الأقرب | المعروف
+قريبك يملك شركة توريد قدمت عرضاً، ماذا تفعل؟ | تختاره | *تفصح عن العلاقة وتبتعد عن القرار | تخفي الأمر | ترفضه دون سبب
+في التفاوض، ماذا تطلب غير الخصم؟ | لا شيء | *قيمة إضافية مثل الضمان أو التركيب | دفعات مؤجلة فقط | هدية شخصية
+متى تقيّم المورد؟ | قبل الشراء فقط | *بعد التوريد | لا تقيّمه | عند المشكلة فقط`,
+task: `اكتب جدول مقارنة لثلاثة عروض افتراضية لطابعات، بأربعة معايير، واختر العرض الأفضل مع السبب.`},
+{step: 8, aud: ["admaff"], min: 25, lim: 10, title: "إدارة الأصول والمخزون",
+body: `1. سجل لكل أصل: رقم، وصف، موقع، حالة، قيمة، مستلم.
+2. جرد دوري ومطابقة السجل بالواقع.
+3. الأصل التالف يُوثق ويُستبعد بإجراء معتمد.
+4. المخزون: حد أدنى لإعادة الطلب.
+5. الاستلام والتسليم موقّع دائماً.
+6. الأصل بلا مستلم مسؤول قابل للضياع.`,
+q: `ماذا يتضمن سجل الأصل؟ | الاسم فقط | *الرقم والوصف والموقع والحالة والقيمة والمستلم | السعر فقط | لا شيء
+ما هدف الجرد الدوري؟ | إشغال الموظفين | *مطابقة السجل بالواقع | زيادة الأصول | لا هدف
+أصل تالف، كيف يُستبعد؟ | يُرمى مباشرة | *يُوثق ويُستبعد بإجراء معتمد | يُترك في المخزن | يُباع شخصياً
+ما «حد إعادة الطلب»؟ | آخر يوم للشراء | *الكمية الدنيا التي عندها نطلب مخزوناً جديداً | الحد الأعلى للشراء | سعر المورد`,
+task: `اكتب خطة جرد نصف سنوي للأصول: من يشارك، الخطوات، وكيف تعالج الفروقات.`},
+{step: 9, aud: ["admaff"], min: 25, lim: 10, title: "خدمة الأقسام الداخلية واتفاقيات مستوى الخدمة",
+body: `1. الأقسام الأخرى عملاؤك الداخليون.
+2. اتفاقية مستوى خدمة: مدة الاستجابة لكل نوع طلب (عاجل، عادي).
+3. أبلغ صاحب الطلب بالحالة دون أن يسأل.
+4. قِس: نسبة الطلبات المنجزة في وقتها.
+5. اطلب رأي الأقسام كل فصل.
+6. حسّن الإجراء الذي يكثر عليه التأخير.`,
+q: `من هم عملاؤك في الشؤون الإدارية؟ | المتدربون فقط | *الأقسام الأخرى في المعهد | الموردون | لا أحد
+ما «اتفاقية مستوى الخدمة»؟ | عقد توظيف | *تحديد مدة الاستجابة لكل نوع طلب | سعر الخدمة | جدول الإجازات
+متى تبلغ صاحب الطلب بالحالة؟ | عندما يسأل | *بشكل استباقي دون أن يسأل | بعد الإغلاق فقط | لا تبلغه
+ما المؤشر المناسب للقسم؟ | عدد الاجتماعات | *نسبة الطلبات المنجزة في وقتها | عدد الموظفين | حجم المخزن`,
+task: `اقترح اتفاقية مستوى خدمة لثلاثة أنواع طلبات (صيانة عاجلة، صيانة عادية، شراء)، بمدة استجابة ومدة إنجاز لكل نوع.`},
+{step: 10, aud: ["admaff"], min: 30, lim: 10, title: "التميز التشغيلي (مشروع التخرج من المسار)",
+body: `1. خريطة الإجراءات: ارسم كل إجراء من البداية للنهاية.
+2. أزل الهدر: موافقات غير لازمة، انتظار، تكرار.
+3. وحّد النماذج.
+4. أتمت ما يمكن أتمتته عبر البوابة.
+5. قِس قبل وبعد.
+6. وثّق الإجراء الجديد في دليل القسم.`,
+q: `ما أول خطوة لتحسين إجراء؟ | تغييره مباشرة | *رسم خريطته من البداية للنهاية | سؤال المدير | لا شيء
+أي مما يلي «هدر»؟ | خطوة تضيف قيمة | *موافقة غير لازمة أو انتظار طويل | توثيق مهم | تدريب
+كيف تثبت أن التحسين نجح؟ | بالرأي | *بالقياس قبل وبعد | بالشكر | لا يمكن
+أين يُوثق الإجراء الجديد؟ | في الذاكرة | *في دليل القسم | في الواتساب | لا يُوثق`,
+task: `مشروع التخرج: اختر إجراءً إدارياً، ارسم خطواته الحالية، وحدد الهدر، واقترح الإجراء المحسن مع مؤشر القياس.`},
+
+/* ---------- الشؤون القانونية ---------- */
+{step: 5, aud: ["legal"], min: 20, lim: 8, title: "الشؤون القانونية في البوابة: العقود والتراخيص والرأي",
+body: `1. سجّل كل عقد وترخيص بتاريخ انتهائه، والنظام ينبه قبل الانتهاء.
+2. طلبات الرأي القانوني تصل من الأقسام، وتُرد بمذكرة داخلية.
+3. القضايا: الجهة، الرقم، الموعد القادم، والحالة.
+4. عقود الشراكات تمر عليك قبل التنفيذ.
+5. لوائح المعهد (مثل الانسحاب والتأجيل) تُراجع دورياً.
+6. المحتوى التوعوي القانوني المنشور يُراجع ويُختم بأنه معلومة عامة لا استشارة.`,
+q: `متى ينبهك النظام عن العقد؟ | بعد انتهائه | *قبل انتهائه | لا ينبه | عند الطلب
+عقد شراكة أعده التسويق، ما دورك؟ | لا دور | *مراجعته قبل التنفيذ | توقيعه فقط | أرشفته
+المحتوى القانوني التوعوي، بماذا يُختم؟ | بتوقيع المحامي | *بأنه معلومة توعوية عامة وليس استشارة قانونية | بلا شيء | بإخلاء مسؤولية طويل
+كيف ترد على طلب رأي قانوني من قسم؟ | شفهياً | *بمذكرة داخلية موثقة | برسالة واتساب | لا ترد`,
+task: `اكتب مذكرة رأي داخلية مختصرة (6 أسطر) لقسم يسأل: هل يجوز نشر صورة متدرب في إعلان دون إذنه؟`},
+{step: 6, aud: ["legal"], min: 25, lim: 10, title: "صياغة العقود ومراجعتها",
+body: `1. الأطراف والتعريفات بدقة.
+2. محل العقد والالتزامات قابلة للقياس.
+3. المدة والتجديد والإنهاء.
+4. المقابل المالي وطريقة السداد.
+5. السرية وحماية البيانات.
+6. تسوية النزاعات والقانون الواجب التطبيق.
+راجع كل عقد بقائمة تحقق قبل التوقيع.`,
+q: `ما أهمية تحديد الالتزامات بشكل قابل للقياس؟ | جمالية | *يمنع الخلاف عند التنفيذ | يطيل العقد | لا أهمية
+بند الإنهاء، لماذا مهم؟ | ليس مهماً | *يحدد كيف ومتى يمكن إنهاء العلاقة | للزينة | للتوقيع فقط
+عقد يتضمن تبادل بيانات متدربين، ما البند اللازم؟ | لا شيء | *السرية وحماية البيانات | السعر | المدة فقط
+متى تستخدم قائمة التحقق؟ | بعد التوقيع | *قبل التوقيع لكل عقد | للعقود الكبيرة فقط | لا تستخدمها`,
+task: `اكتب قائمة تحقق من 10 بنود لمراجعة عقد شراكة تدريبية قبل التوقيع.`},
+{step: 7, aud: ["legal"], min: 25, lim: 10, title: "الامتثال النظامي في المنشآت التدريبية",
+body: `1. الترخيص ساري وبياناته محدثة.
+2. البرامج المعلنة معتمدة؛ وما لم يُعتمد بعد لا يُعلن كأنه معتمد.
+3. اللوائح الداخلية مكتوبة ومعلنة للمتدربين (الانسحاب، المخالفات).
+4. حماية البيانات الشخصية.
+5. العقود مع المتدربين واضحة.
+6. سجل الالتزامات النظامية بمواعيدها.`,
+q: `برنامج لم يصدر اعتماده بعد، كيف يُعلن؟ | كأنه معتمد | *«قريباً / سجّل اهتمامك» دون ادعاء الاعتماد | لا يُذكر أبداً | باسم آخر
+ما فائدة سجل الالتزامات النظامية؟ | لا فائدة | *عدم تفويت مواعيد التجديد والالتزامات | زيادة الأوراق | للمالية فقط
+اللوائح الداخلية، متى تكون ملزمة عملياً؟ | دائماً حتى لو لم تُعلن | *عندما تكون مكتوبة ومعلنة | عند المخالفة فقط | لا تُلزم
+ترخيص المعهد، ما المطلوب؟ | لا شيء | *أن يكون سارياً وبياناته محدثة | تجديده كل 10 سنوات | نشره فقط`,
+task: `اكتب 6 التزامات نظامية يجب أن تكون في سجل المعهد، ولكل واحد: الجهة المسؤولة والتكرار (سنوي، عند الحاجة…).`},
+{step: 8, aud: ["legal"], min: 25, lim: 10, title: "التحقيقات الإدارية والإجراءات التأديبية",
+body: `1. الإخطار المكتوب بالموضوع.
+2. سماع أقوال الموظف أو المتدرب وتوثيقها.
+3. الحياد: لا يحقق صاحب المصلحة.
+4. الأدلة قبل القرار.
+5. الجزاء متناسب ووفق اللائحة.
+6. القرار مكتوب ومسبب، مع حق التظلم.`,
+q: `ما أول خطوة في التحقيق الإداري؟ | إيقاع الجزاء | *إخطار مكتوب بالموضوع | الإعلان للجميع | سؤال الزملاء فقط
+من لا يجوز أن يحقق؟ | الشؤون القانونية | *صاحب المصلحة في القضية | المدير | أحد محايد
+ما صفة الجزاء الصحيح؟ | الأشد دائماً | *متناسب ووفق اللائحة | حسب المزاج | جماعي
+كيف يكون القرار التأديبي؟ | شفهياً | *مكتوباً ومسبباً مع حق التظلم | سرياً | بلا سبب`,
+task: `اكتب نموذج محضر سماع أقوال مختصر: البيانات الأساسية، الموضوع، أسئلة 4، وتوقيع الأطراف.`},
+{step: 9, aud: ["legal"], min: 25, lim: 10, title: "إدارة المخاطر القانونية والوقاية من النزاعات",
+body: `1. سجل المخاطر القانونية: احتمال × أثر.
+2. الوقاية أرخص من التقاضي: عقد واضح، لائحة معلنة، توثيق.
+3. التسوية الودية أولاً قبل التقاضي.
+4. الإنذار المبكر: شكاوى متكررة من نفس النوع.
+5. تدريب الأقسام على الأخطاء القانونية الشائعة.
+6. مراجعة دورية للنماذج والعقود.`,
+q: `كيف تُقيّم المخاطرة؟ | بالحدس | *الاحتمال × الأثر | بالتكلفة فقط | لا تُقيّم
+أيهما أرخص غالباً؟ | التقاضي | *الوقاية بعقد واضح وتوثيق | تجاهل المشكلة | التسوية بعد الحكم
+ما أول مسار في النزاع؟ | المحكمة | *التسوية الودية | التشهير | لا شيء
+ما إشارة الإنذار المبكر؟ | لا توجد | *شكاوى متكررة من نفس النوع | قلة الشكاوى | تجديد العقود`,
+task: `حدد 3 مخاطر قانونية محتملة في المعهد، وقيّم كل واحدة (الاحتمال والأثر من 1 إلى 5)، واقترح إجراءً وقائياً لكل منها.`},
+{step: 10, aud: ["legal"], min: 30, lim: 10, title: "المستشار القانوني الاستراتيجي (مشروع التخرج من المسار)",
+body: `1. القانوني الناجح يقول «كيف نفعلها بشكل نظامي» لا «لا» فقط.
+2. شارك مبكراً في المشاريع.
+3. بسّط اللغة القانونية للأقسام.
+4. نماذج جاهزة معتمدة.
+5. مؤشرات: عقود تنتهي دون تجديد، نزاعات، مدة الرد على الرأي.
+6. تطوير مستمر في الأنظمة السعودية المستجدة.`,
+q: `ما سمة القانوني الاستراتيجي؟ | الرفض دائماً | *إيجاد الطريق النظامي لتحقيق الهدف | التأخير | العمل منفرداً
+متى يُشرك القانوني في المشروع؟ | بعد المشكلة | *مبكراً من البداية | عند التوقيع فقط | لا يُشرك
+ما فائدة النماذج الجاهزة المعتمدة؟ | لا فائدة | *توفير الوقت وتقليل الأخطاء | زيادة العمل | للزينة
+أي مؤشر يقيس أداء الشؤون القانونية؟ | عدد الكتب | *مدة الرد على طلبات الرأي | عدد الموظفين | لا يوجد`,
+task: `مشروع التخرج: اقترح نموذجاً أو لائحة جديدة يحتاجها المعهد، مع سبب الحاجة، والبنود الرئيسة، والقسم المستفيد.`},
+);
+TRAIN_BANK.push(
+/* ---------- المدربين ---------- */
+{step: 1, aud: ["trainers"], min: 15, lim: 8, title: "المدرب والبوابة: التحضير والدرجات والتواصل",
+body: `1. التحضير في البوابة يكون في يوم المحاضرة نفسه، ويُقفل بعد المدة التي تحددها الإدارة؛ بعدها التعديل عند الشؤون الأكاديمية.
+2. التأخير يُحسب حضوراً، والعذر المقبول لا يُحسب غياباً.
+3. الشعبة «عن بعد» تظهر لكل طلابها مهما كانت فترتهم (صباحي أو مسائي).
+4. الدرجات: الاختبار الشهري 20، الحضور والمشاركة 20، النهائي 60. ترصدها مسودة، ثم ترفعها للاعتماد، ولا تظهر للطالب إلا بعد اعتماد الشؤون الأكاديمية.
+5. الطالب لا يرى سجل الحضور اليومي؛ استفساره يكون عبر الشؤون الأكاديمية.
+6. «💬 مراسلة الشؤون الأكاديمية» للتواصل الرسمي بدل الرسائل الشخصية.`,
+q: `متى تحضّر المحاضرة في البوابة؟ | نهاية الأسبوع | *في يوم المحاضرة قبل أن يُقفل التحضير | نهاية الفصل | أي وقت
+طالب تأخر 10 دقائق، كيف يُحسب؟ | غائب | *متأخر، ويُحسب حضوراً | مستأذن | لا يُسجل
+ما توزيع الدرجات؟ | 50/50 | *شهري 20، حضور ومشاركة 20، نهائي 60 | نهائي 100 | شهري 40 ونهائي 60
+متى تظهر الدرجات للطالب؟ | بعد الرصد مباشرة | *بعد اعتماد الشؤون الأكاديمية | لا تظهر | بعد سنة`,
+task: `اكتب خطواتك من دخول القاعة إلى نهاية المحاضرة فيما يخص التحضير والتوثيق في البوابة.`},
+{step: 2, aud: ["trainers"], min: 15, lim: 8, title: "أخلاقيات المدرب وحماية بيانات المتدربين",
+body: `1. درجات المتدرب وغيابه ووضعه سرية؛ لا تُناقش أمام زملائه.
+2. لا تُنشر صور المتدربين أو أعمالهم بأسمائهم دون إذن.
+3. التواصل مع المتدربين عبر القنوات الرسمية، وبحدود مهنية.
+4. العدل: نفس المعايير للجميع، ولا محاباة.
+5. تعارض المصالح: أفصح عن أي علاقة قرابة بمتدرب.
+6. الهدية أو الطلب الشخصي من متدرب يُعتذر عنه بلطف.`,
+q: `طالب يسأل أمام زملائه عن درجة زميله، ماذا تفعل؟ | تخبره | *تعتذر لأن الدرجات سرية | تكتبها على السبورة | ترسلها في القروب
+تريد نشر صورة لمشروع متدرب باسمه، ما الشرط؟ | لا شرط | *إذنه | إذن الإدارة فقط | نشرها دون اسم دائماً
+أحد المتدربين قريبك، ما التصرف المهني؟ | لا تخبر أحداً | *تفصح للشؤون الأكاديمية | تعطيه درجات أعلى | ترفض تدريسه
+متدرب أهداك هدية بعد الاختبار، ماذا تفعل؟ | تقبلها | *تعتذر بلطف | تقبلها وترفع درجته | تأخذها سراً`,
+task: `اكتب «ميثاق قاعة» من 6 بنود تعلنه لمتدربيك في أول محاضرة، يوازن بين الانضباط والاحترام.`},
+{step: 3, aud: ["trainers"], min: 20, lim: 8, title: "تعليم الكبار: كيف يتعلم المتدرب البالغ",
+body: `1. الكبير يتعلم عندما يرى فائدة مباشرة لعمله وحياته.
+2. اربط كل درس بمشكلة واقعية.
+3. خبرته رصيد: اسأله عن تجربته قبل أن تشرح.
+4. الاحترام والاختيار: أعطه خيارات في طريقة الإنجاز.
+5. التعلم بالممارسة: نسبة كبيرة من وقت القاعة للتطبيق.
+6. التغذية الراجعة السريعة تحافظ على الدافعية.`,
+q: `متى يتعلم البالغ أفضل؟ | عند الحفظ | *عندما يرى فائدة مباشرة لعمله وحياته | بالمحاضرة الطويلة | بالعقاب
+ماذا تفعل بخبرة المتدرب السابقة؟ | تتجاهلها | *تستفيد منها وتبني عليها | تصححها دائماً | تمنعه من ذكرها
+أي توزيع لوقت القاعة أفضل للكبار؟ | شرح كامل | *جزء كبير للتطبيق والممارسة | اختبار فقط | قراءة صامتة
+لماذا التغذية الراجعة السريعة مهمة؟ | للتقييم فقط | *تحافظ على الدافعية وتصحح المسار مبكراً | ليست مهمة | للإدارة`,
+task: `اختر درساً من مقررك، واكتب كيف تبدأه بمشكلة واقعية تخص المتدربين، وما النشاط التطبيقي فيه.`},
+{step: 4, aud: ["trainers"], min: 20, lim: 10, title: "التعلم النشط واستراتيجيات القاعة",
+body: `1. قاعدة 10 دقائق: غيّر النشاط كل 10–15 دقيقة.
+2. فكّر – زاوج – شارك.
+3. دراسة الحالة والمحاكاة.
+4. الأسئلة المفتوحة بدل «فاهمين؟».
+5. التعلم من الأقران: المتدرب يشرح لزميله.
+6. ختام كل محاضرة بسؤال تقييم سريع (بطاقة الخروج).`,
+q: `بدل سؤال «فاهمين؟»، ماذا تسأل؟ | لا تسأل | *سؤالاً مفتوحاً يطلب تطبيق المفهوم | «أكيد فاهمين؟» | سؤال نعم/لا
+ما استراتيجية «فكّر – زاوج – شارك»؟ | اختبار فردي | *تفكير فردي ثم نقاش ثنائي ثم مشاركة للمجموعة | محاضرة | واجب منزلي
+كم دقيقة تقريباً قبل تغيير النشاط؟ | 60 | *10–15 | 3 | لا يتغير
+ما «بطاقة الخروج»؟ | ورقة الحضور | *سؤال سريع في نهاية المحاضرة لتقييم الفهم | تصريح خروج | واجب طويل`,
+task: `صمم خطة محاضرة مدتها 60 دقيقة بأربعة أنشطة متنوعة، مع وقت كل نشاط وهدفه.`},
+{step: 5, aud: ["trainers"], min: 20, lim: 10, title: "إدارة القاعة والتدريب عن بعد",
+body: `1. القواعد من أول يوم، وتطبيقها بهدوء وثبات.
+2. التعامل مع المقاطعة أو الجوال: تذكير خاص لا إحراج علني.
+3. التدريب عن بعد: كاميرا وصوت جيدان، وتفاعل كل 5–7 دقائق (سؤال، تصويت، دردشة).
+4. ابدأ بالوقت، وانتهِ بالوقت.
+5. سجّل المحاضرة عند الحاجة وفق تعليمات المعهد.
+6. المتدرب الصامت: اسأله بالاسم سؤالاً سهلاً ليشارك.`,
+q: `متدرب يستخدم الجوال باستمرار، ما الأسلوب الأفضل؟ | توبيخه أمام الجميع | *تذكير خاص بهدوء | طرده | تجاهل دائم
+في المحاضرة عن بعد، متى تشرك المتدربين؟ | في النهاية فقط | *كل 5–7 دقائق تقريباً | لا حاجة | مرة واحدة
+متدرب صامت دائماً، كيف تشركه؟ | تتجاهله | *تسأله بالاسم سؤالاً سهلاً | تحرجه بسؤال صعب | تخفض درجته
+متى تُعلن قواعد القاعة؟ | عند المشكلة | *من أول يوم | منتصف الفصل | لا تُعلن`,
+task: `اكتب كيف ستتعامل مع ثلاثة مواقف: متدرب يتأخر دائماً، متدرب يقاطع، ومحاضرة عن بعد الكاميرات فيها مغلقة.`},
+{step: 6, aud: ["trainers"], min: 20, lim: 10, title: "تصميم التقييم والاختبارات العادلة",
+body: `1. ابدأ من مخرجات التعلم: ماذا يجب أن يستطيع المتدرب فعله؟
+2. نوّع: أسئلة، مشروع، عرض، مهمة عملية.
+3. جدول مواصفات: يغطي كل الوحدات بنسب عادلة.
+4. معيار تصحيح مكتوب (Rubric) للمهام المفتوحة.
+5. صياغة واضحة وخيار صحيح واحد.
+6. راجع النتائج: السؤال الذي أخطأه الجميع قد يكون معيباً.`,
+q: `من أين تبدأ تصميم الاختبار؟ | من الأسئلة السهلة | *من مخرجات التعلم | من اختبارات السنة الماضية | من الكتاب
+ما «جدول المواصفات»؟ | جدول الحضور | *توزيع الأسئلة على الوحدات بنسب عادلة | جدول الدرجات | جدول المحاضرات
+ما فائدة معيار التصحيح المكتوب؟ | لا فائدة | *العدالة والوضوح في تصحيح المهام المفتوحة | تسريع الطباعة | للإدارة فقط
+أغلب المتدربين أخطؤوا سؤالاً، ماذا تراجع؟ | لا شيء | *صياغة السؤال واتصاله بالمقرر | حضورهم | ذكاءهم`,
+task: `اكتب معيار تصحيح (Rubric) من 4 مستويات لمهمة عملية في مقررك.`},
+{step: 7, aud: ["trainers"], min: 20, lim: 10, title: "التغذية الراجعة التي تطوّر المتدرب",
+body: `1. محددة: «في الشريحة 3 الرسم غير واضح» أفضل من «جيد».
+2. في وقتها: قريبة من الأداء.
+3. موجهة للأداء لا للشخص.
+4. متوازنة: ما نجح + ما يُحسّن + خطوة تالية.
+5. تُطلب من المتدرب أيضاً: «ما أصعب جزء عليك؟».
+6. تابع: هل طبّق الملاحظة؟`,
+q: `أي تغذية راجعة أفضل؟ | «عمل جيد» | *«المقدمة واضحة، ونتائجك تحتاج رقماً يدعمها» | «ضعيف» | لا تعليق
+متى تُعطى التغذية الراجعة؟ | نهاية الفصل | *قريبة من وقت الأداء | لا تُعطى | بعد سنة
+على ماذا تركز؟ | شخصية المتدرب | *الأداء والعمل نفسه | مظهره | مقارنته بغيره
+ما «الخطوة التالية» في التغذية الراجعة؟ | العقوبة | *إجراء محدد يحسن الأداء القادم | الدرجة | لا شيء`,
+task: `اكتب تغذية راجعة مكتوبة لمتدرب قدّم عرضاً جيد المحتوى لكنه تجاوز الوقت وقرأ من الشرائح.`},
+{step: 8, aud: ["trainers"], min: 20, lim: 10, title: "دعم المتدرب المتعثر والإرشاد",
+body: `1. لاحظ مبكراً: غياب، تراجع، انسحاب من المشاركة.
+2. حديث خاص: «لاحظت… هل كل شيء بخير؟».
+3. أحل للشؤون الأكاديمية عند الحاجة لخطة نجاح.
+4. ساعات مكتبية أو جلسة دعم قصيرة.
+5. لا تعد بما لا تملك (رفع درجة، إعفاء).
+6. وثّق ملاحظتك عبر مراسلة الشؤون الأكاديمية.`,
+q: `متدرب تراجع فجأة، ما أول خطوة؟ | إنذار | *حديث خاص لفهم السبب | تجاهل | إخبار زملائه
+متى تحيله للشؤون الأكاديمية؟ | لا تحيله | *عند الحاجة لخطة نجاح أو تدخل أوسع | فوراً لأي سبب | عند الرسوب فقط
+متدرب يطلب رفع درجته لظرفه، ماذا تقول؟ | توافق | *تعتذر وتوجهه لخطة دعم ومراجعة الإجراء النظامي | ترفض بحدة | تعده
+أين توثق ملاحظتك عنه؟ | في قروب المدربين | *عبر مراسلة الشؤون الأكاديمية | لا توثقها | في رسالة له`,
+task: `اكتب نص الحديث الأول (4–5 جمل) مع متدرب كان متميزاً ثم غاب 3 محاضرات وانخفضت درجته الشهرية.`},
+{step: 9, aud: ["trainers"], min: 20, lim: 10, title: "ربط التدريب بسوق العمل والمهارات العملية",
+body: `1. اعرف الوظائف التي يستهدفها متدربوك ومهاراتها المطلوبة.
+2. أمثلة وحالات من بيئة العمل السعودية.
+3. المهارات الناعمة: التواصل، العمل الجماعي، حل المشكلات، الالتزام.
+4. مهمة عملية تنتهي بمنتج يضيفه المتدرب لملف إنجازه.
+5. استضف مختصاً من السوق عند الإمكان.
+6. حدّث محتواك بما يستجد في المجال.`,
+q: `ما أهم ما يربط التدريب بسوق العمل؟ | الحفظ | *أمثلة وحالات ومهام من بيئة العمل الحقيقية | كثرة الاختبارات | الكتاب فقط
+أي مما يلي مهارة ناعمة؟ | البرمجة | *العمل الجماعي وحل المشكلات | المحاسبة | الطباعة
+ما فائدة المهمة التي تنتهي بمنتج؟ | زيادة الدرجات | *يضيفها المتدرب لملف إنجازه ويثبت مهارته | إشغاله | لا فائدة
+كم مرة تحدّث محتواك؟ | لا أحدثه | *باستمرار بما يستجد في المجال | كل 10 سنوات | عند طلب الإدارة فقط`,
+task: `صمم مهمة عملية واحدة لمقررك تحاكي موقفاً حقيقياً في سوق العمل، مع المنتج النهائي ومعيار التقييم.`},
+{step: 10, aud: ["trainers"], min: 30, lim: 10, title: "المدرب المتميز (مشروع التخرج من المسار)",
+body: `1. قِس أثرك: نتائج المتدربين، رضاهم، حضورهم.
+2. اطلب ملاحظة زميل لمحاضرتك.
+3. التأمل بعد كل محاضرة: ما نجح؟ ما أغيره؟
+4. شارك أفضل ممارساتك مع زملائك.
+5. طوّر حقيبتك كل فصل.
+6. التزامك بالمواعيد والتحضير والدرجات قدوة للمتدربين.`,
+q: `كيف تقيس أثرك كمدرب؟ | بعدد المحاضرات | *بنتائج المتدربين ورضاهم وحضورهم | بطول الشرح | بعدد الشرائح
+ما فائدة ملاحظة الزميل؟ | النقد فقط | *رؤية خارجية تساعدك على التحسن | لا فائدة | للإدارة
+متى تتأمل في أدائك؟ | نهاية السنة | *بعد كل محاضرة باختصار | لا حاجة | عند الشكوى
+لماذا التزامك بالمواعيد مهم؟ | للإدارة فقط | *لأنك قدوة للمتدربين | ليس مهماً | للدرجات`,
+task: `مشروع التخرج: اكتب خطة تطوير لمقررك للفصل القادم: تحسينان في المحتوى، تحسين في التقييم، وكيف ستقيس النجاح.`},
+);
+
+/* ---- 🎓 التدريب الداخلي: مسار من 10 دورات متسلسلة لكل قسم وللمدربين ----
+   الدورة لا تفتح إلا بعد اعتماد اللي قبلها. لكل دورة: مدة دراسة دنيا (يتحقق منها الخادم)، واختبار مرة وحدة بوقت محدد،
+   وسؤال تطبيقي، واعتماد الموارد البشرية، ثم شهادة برمز تحقق. ومن يكمل العشر تطلع له شهادة إتمام المسار.
+   حساب القسم مشترك، فكل موظف يسجّل اسمه في الجهاز (pid)، وكل شيء ينحسب له هو.
+   staffTrain/{id} الدورة بدون الإجابات · staffTrainKey/{id} الإجابات · staffTrainSub/{cid}__{القسم أو المدرب}__{pid} */
+const TR_DEPTS = ["academic", "finance", "admission", "business", "hr", "tech", "admaff", "legal"];
+const TR_LVL = s => s <= 3 ? ["المستوى الأساسي", "#7C6125"] : s <= 6 ? ["المستوى المتقدم", "#1F5136"] : s <= 9 ? ["المستوى الاحترافي", "#2B4C7E"] : ["مستوى الخبير", "#8A1C2B"];
+const trMeK = () => S.role === "trainer" ? S.me || "" : S.adminRole || "";
+const trIsTrainerK = k => String(k || "").startsWith("t-");
+const trSlug = s => { let h = 5381; for (const ch of String(s)) h = (Math.imul(h, 33) ^ ch.charCodeAt(0)) >>> 0; return h.toString(36); };
+const trPerson = () => { if (S.role === "trainer") { const t = (S.trainers || {})[S.me] || {}; return {pid: "me", name: t.name || ""}; } try { return JSON.parse(localStorage.getItem("trP_" + trMeK()) || "null"); } catch { return null; } };
+const trMeLab = () => S.role === "trainer" ? "مدرب/ة" : ROLES[S.adminRole] || S.adminRole;
+const trForK = (c, k) => trIsTrainerK(k) ? (c.aud || []).includes("trainers") : (!(c.aud || []).length || (c.aud || []).includes(k));
+const trTrack = k => (S.train || []).filter(c => trForK(c, k)).sort((a, b) => (Number(a.step) || 99) - (Number(b.step) || 99));
+const trIsHR = () => S.adminRole === "hr" || S.adminRole === "admin";
+const tsMs0 = t => t && t.toMillis ? t.toMillis() : t ? Date.parse(t) : 0;
 const trParse = t => String(t || "").split("\n").map(l => l.trim()).filter(Boolean).map(l => { const p = l.split("|").map(x => x.trim()).filter(Boolean); if (p.length < 3) return null; const o = p.slice(1); const k = o.findIndex(x => x.startsWith("*")); return k < 0 ? null : {q: p[0], o: o.map(x => x.replace(/^\*\s*/, "")), a: k}; }).filter(Boolean);
-const trainBadge = () => { const me = S.adminRole; if (!S.train || me === "admin" || RO()) return ""; const n = S.train.filter(c => (!(c.aud || []).length || c.aud.includes(me)) && !trPass((c.done || {})[me])).length; return n ? ` (${n})` : ""; };
-function watchTrain(){ if (S._trSub) return; S._trSub = true; S.subs.push(onSnapshot(collection(db, "staffTrain"), snap => { S.train = snap.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))); if (S.aTab === "train" && !busyEditing()) render(); }, () => { S.train = []; })); S.subs.push(() => { S._trSub = false; S.train = null; }); }
-const TRAIN_QZ = [
-  "يطلب منك شخص بيانات متدرب بالجوال ويقول إنه قريبه، وش تسوي؟ | ترسلها له لأنه قريبه | *تعتذر، وتعطيها للمتدرب نفسه أو ولي أمره المسجل، أو بصلاحية | ترسل صورة هويته عشان يتأكد\nوين ترسل كشف بيانات المتدربين؟ | في قروب الواتساب حق الموظفين | *ما ترسله، وتشاركه من البوابة لمن له صلاحية | على بريدك الشخصي\nاستخدمت جهاز مشترك ودخلت حساب القسم، وش تسوي بعدها؟ | تخليه مفتوح للي بعدك | *تسجّل خروج | تقفل الشاشة بس\nجهة خارجية تطلب بيانات متدربين، وش الإجراء؟ | يرسلها القسم مباشرة | *يمر الطلب على الإدارة العامة | يرفض بدون ما يبلّغ أحد",
-  "متدرب يشتكي وهو معصب، وش أول شي؟ | ترد عليه بنفس الأسلوب | *تسمع له بدون مقاطعة وتكتب شكواه | تحوله لقسم ثاني على طول\nالشكوى مو من اختصاصك، وش تسوي؟ | تقول له مو شغلي | *تحولها للقسم المختص بمهمة وتبلغه | تتجاهلها\nوعدت المتدرب برد، وش المطلوب؟ | ترد متى ما فضيت | *تحدد له موعد وتلتزم فيه | ما تحدد موعد عشان ما تلتزم\nوين تسجل الشكوى ونتيجتها؟ | في جوالك | *في البوابة | ما تحتاج تتسجل",
-  "وش أول صفحة تبدأ فيها يومك؟ | البريد | *«📌 يومي» | التقارير\nوين ترد على طلبات الطلاب؟ | من واتسابك الشخصي | *من مكانها في البوابة عشان ينحفظ السجل | بالاتصال فقط\nعندك رسالة تتكرر كل يوم، وش تستخدم؟ | تكتبها من جديد كل مرة | *«💬 الردود الجاهزة» | تنسخها من محادثة قديمة\nما تعرف خطوة في شغلك، وين ترجع؟ | تسأل أي أحد | *«📘 دليل القسم» | تتركها"];
-const TRAIN_SEED = [
-  ["حماية بيانات المتدربين", "1. بيانات المتدرب (الهوية، الجوال، الدرجات، المالية) ما تنعطى لأحد غيره أو ولي أمره إلا بصلاحية.\n2. لا ترسل صور الهويات أو كشوف البيانات في قروبات الواتساب.\n3. لا تشارك كلمة مرور حساب القسم، وسجّل خروج إذا استخدمت جهاز مشترك.\n4. أي طلب بيانات من جهة خارجية يمر على الإدارة العامة.\n5. نظام حماية البيانات الشخصية يحمّل المعهد مسؤولية أي تسريب، والمخالفة تمس الموظف والمعهد."],
-  ["التعامل مع شكوى متدرب", "1. اسمع للآخر بدون مقاطعة، واكتب الشكوى كما قالها.\n2. اعتذر عن الإزعاج حتى لو ما كان الخطأ منك، بدون ما تعترف بشي ما تعرفه.\n3. حدد له متى يوصله الرد، والتزم بالموعد.\n4. إذا الشكوى مو من اختصاصك: حوّلها للقسم المختص بمهمة، وبلّغ المتدرب.\n5. سجّل الشكوى ونتيجتها في البوابة."],
-  ["استخدام البوابة يومياً", "1. ابدأ يومك من «📌 يومي».\n2. رد على الطلبات من مكانها في البوابة، مو من الواتساب الشخصي، عشان ينحفظ السجل.\n3. استخدم «💬 الردود الجاهزة» للرسائل المتكررة.\n4. ارجع لـ «📘 دليل القسم» لأي خطوة ما تعرفها."]];
+const trShuf = (seed, n) => { let h = 2166136261; for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); const a = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; const j = h % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function watchTrain(){
+  if (S._trSub) return; S._trSub = true;
+  S.subs.push(onSnapshot(collection(db, "staffTrain"), snap => { S.train = snap.docs.map(d => ({id: d.id, ...d.data()})); afterTrain(); }, () => { S.train = []; }));
+  const k = trMeK(), all = trIsHR() || RO();
+  if (k || all) S.subs.push(onSnapshot(all ? collection(db, "staffTrainSub") : query(collection(db, "staffTrainSub"), where("who", "==", k)), snap => { S.trSubs = {}; snap.docs.forEach(d => S.trSubs[d.id] = {id: d.id, ...d.data({serverTimestamps: "estimate"})}); afterTrain(); }, () => { S.trSubs = {}; }));
+  S.subs.push(() => { S._trSub = false; S.train = null; S.trSubs = null; });
+}
+const afterTrain = () => { if (S._trTesting || busyEditing()) return; if (["train", "trapp"].includes(S.aTab) || S.trOpenT) render(); else if (S.view === "admin" || S.role === "trainer") afterData(); };
+const trSubOf = (cid, k, pid) => (S.trSubs || {})[`${cid}__${k || trMeK()}__${pid || (trPerson() || {}).pid}`] || null;
+const trDoneCount = (k, pid) => trTrack(k).filter(c => (trSubOf(c.id, k, pid) || {}).status === "approved").length;
+const trainBadge = () => { const k = trMeK(), p = trPerson(); if (!S.train || S.adminRole === "admin" || RO() || !p) return ""; const T = trTrack(k), n = T.length - trDoneCount(k, p.pid); return n > 0 && T.length ? ` (${trDoneCount(k, p.pid)}/${T.length})` : ""; };
+const trAppBadge = () => { const n = Object.values(S.trSubs || {}).filter(x => x.status === "pending").length; return n ? ` (${n})` : ""; };
+
+/* لوحة الإنجاز: من جمع شهادات أكثر (من سجل الاعتماد في كل دورة) */
+function trBoard(){
+  const by = {};
+  (S.train || []).forEach(c => Object.entries(c.done || {}).forEach(([key, d]) => { const [who] = key.split("__"); const b = by[key] = by[key] || {key, who, name: d.name || "", wlab: d.wlab || "", n: 0, last: ""}; b.n++; if (String(d.at || "") > b.last) b.last = String(d.at || ""); }));
+  return Object.values(by).map(b => ({...b, of: trTrack(b.who).length || 10})).sort((a, b) => b.n - a.n || a.last.localeCompare(b.last));
+}
+const trBoardHTML = (limit) => { const B = trBoard().slice(0, limit || 50); return `<div class="card"><h3 style="margin-top:0">🏅 لوحة الإنجاز</h3><p class="muted" style="margin:0 0 8px">عدد الشهادات المعتمدة لكل موظف ومدرب. اللي يكمل العشر ينال شهادة إتمام المسار.</p>
+  ${B.length ? `<div class="tbl"><table><thead><tr><th>#</th><th class="nm">الاسم</th><th class="nm">القسم</th><th>الشهادات</th></tr></thead><tbody>${B.map((b, i) => `<tr><td>${i + 1}</td><td class="nm">${esc(b.name)}</td><td class="nm">${esc(b.wlab)}</td><td><b>${b.n}</b> / ${b.of}${b.n >= b.of ? " 🏆" : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">ما أحد حصل على شهادة للحين. كن الأول!</div>`}</div>`; };
+
+/* الموظف أو المدرب: مساره */
 function trainTab(el){
-  watchTrain(); if (!S.train) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
-  const me = S.adminRole, isA = me === "admin", L = S.train.filter(c => isA || RO() || !(c.aud || []).length || c.aud.includes(me)), open = L.find(c => c.id === S._trO), ed = S._trEd;
-  const doneMe = c => trPass((c.done || {})[me]) ? (c.done || {})[me] : null, triedMe = c => (c.done || {})[me];
-  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">🎓 تدريب الموظفين</h2>${isA && !ed ? `<div class="row" style="gap:6px">${!S.train.length ? `<button class="btn sm gold" id="trSeed">✨ إضافة 3 دورات جاهزة</button>` : ""}<button class="btn sm pri" id="trNew">➕ دورة جديدة</button></div>` : ""}</div>
-    <p class="muted" style="margin:6px 0 0">دورات قصيرة داخلية. اقرأ الدورة، واكتب اسمك وأكّد إتمامها، وتطلع لك شهادة إتمام.</p></div>
-  ${ed ? `<div class="card" style="border-right:4px solid var(--gold)"><label class="f">العنوان<input type="text" id="trT" maxlength="100" value="${esc(ed.title || "")}"></label>
-    <label class="f" style="margin-top:6px">المحتوى<textarea id="trB" rows="10" maxlength="8000">${esc(ed.body || "")}</textarea></label>
-    <label class="f" style="margin-top:6px">أسئلة التقييم (سؤال في كل سطر، والخيارات بعد |، والإجابة الصحيحة قبلها *)<textarea id="trQ" rows="6" maxlength="6000" dir="rtl" placeholder="وين ترد على طلبات الطلاب؟ | من واتسابك الشخصي | *من البوابة | بالاتصال">${esc(ed.quiz || (ed.id ? TRAIN_QZ[TRAIN_SEED.findIndex(x => x[0] === ed.title)] || "" : ""))}</textarea></label>
-    <p class="muted" style="margin:4px 0">الموظف ما يقدر يأكد إتمام الدورة إلا إذا جاب ${TR_MIN}% أو أكثر. بدون أسئلة = يكفي يأكد إنه قرأها.</p>
-    <label class="f" style="margin-top:6px">رابط (فيديو أو ملف، اختياري)<input type="url" id="trL" dir="ltr" value="${esc(ed.link || "")}"></label>
-    <div style="margin-top:6px"><span class="muted">الأقسام (بدون اختيار = الكل):</span><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px">${Object.keys(GUIDE_SEED).map(k => `<label class="row" style="gap:4px"><input type="checkbox" data-tra="${k}" ${(ed.aud || []).includes(k) ? "checked" : ""}>${esc(ROLES[k] || k)}</label>`).join("")}</div></div>
+  watchTrain(); watchSeal(); if (!S.train || !S.trSubs) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
+  if (S.adminRole === "admin") return trAdminTab(el);
+  if (RO()) { el.innerHTML = trBoardHTML(); return; }
+  const k = trMeK(), P = trPerson();
+  if (!P) {
+    el.innerHTML = `<div class="card"><h2 style="margin-top:0">🎓 مسار التدريب</h2><p>حساب القسم مشترك، فاكتب <b>اسمك الكامل</b> عشان تنحسب الدورات والشهادات لك أنت. الاسم ينحفظ في هذا الجهاز، وتقدر تبدّله لو استخدم الجهاز زميلك.</p>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><input type="text" id="trPN" maxlength="80" placeholder="الاسم الرباعي" class="grow"><button class="btn pri" id="trPS">ابدأ مساري</button></div></div>${trBoardHTML(10)}`;
+    $("#trPS").onclick = () => { const n = $("#trPN").value.trim().replace(/\s+/g, " "); if (n.split(" ").length < 3) return toast("اكتب اسمك الثلاثي على الأقل"); try { localStorage.setItem("trP_" + k, JSON.stringify({name: n, pid: trSlug(k + "|" + n)})); } catch {} render(); };
+    return;
+  }
+  const T = trTrack(k), open = T.find(c => c.id === S._trO);
+  if (open) return trCourse(el, open, T, P);
+  const n = trDoneCount(k, P.pid), all = T.length && n >= T.length, last = T.map(c => trSubOf(c.id, k, P.pid)).find(x => x && x.trackCode);
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><h2 style="margin:0">🎓 مساري التدريبي</h2><p class="muted" style="margin:4px 0 0">${esc(P.name)} · ${esc(trMeLab())}${S.role === "trainer" ? "" : ` · <a href="#" id="trSw">مو أنت؟</a>`}</p></div>
+      <div style="text-align:center;min-width:110px"><div style="font-size:26px;font-weight:800;color:var(--green)">${n} / ${T.length}</div><div class="muted" style="font-size:12px">شهادة معتمدة</div></div></div>
+    <span class="bar" style="display:block;margin-top:10px"><i style="width:${T.length ? Math.round(n / T.length * 100) : 0}%"></i></span>
+    <p class="muted" style="margin:8px 0 0">الدورات متسلسلة: كل دورة تفتح بعد اعتماد اللي قبلها. ولكل دورة شهادة، ومن يكمل العشر ينال <b>شهادة إتمام المسار</b>.</p>
+    ${all && last ? `<button class="btn gold" id="trTrackCert" style="margin-top:10px">🏆 شهادة إتمام المسار</button>` : ""}</div>
+  <div class="list">${T.map((c, i) => { const sb = trSubOf(c.id, k, P.pid), st = (sb || {}).status, prevOk = i === 0 || (trSubOf(T[i - 1].id, k, P.pid) || {}).status === "approved", lv = TR_LVL(Number(c.step) || i + 1);
+    return `<button class="item" style="width:100%;text-align:start;gap:10px;flex-wrap:wrap;${prevOk || st ? "cursor:pointer" : "opacity:.55;cursor:not-allowed"}" ${prevOk || st ? `data-tro="${esc(c.id)}"` : "disabled"}>
+      <span style="min-width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:${st === "approved" ? lv[1] : "#b8b8b8"}">${st === "approved" ? "✓" : i + 1}</span>
+      <span class="grow"><b>${esc(c.title)}</b><br><span class="muted" style="font-size:13px">${lv[0]} · دراسة ${c.minMin || 20} د · اختبار ${c.lim || 10} د${c.task ? " · سؤال تطبيقي" : ""}</span></span>
+      <span class="pill ${st === "approved" ? "p" : st === "rejected" ? "a" : st ? "l" : ""}">${!prevOk && !st ? "🔒 مقفلة" : {approved: `معتمدة${sb && sb.score != null ? " · " + sb.score + "%" : ""}`, pending: "بانتظار الموارد البشرية", rejected: "لم تُعتمد", testing: "اختبار مفتوح", open: "قيد الدراسة"}[st] || "متاحة"}</span></button>`; }).join("") || `<div class="card empty">ما فيه دورات في مسارك للحين.</div>`}</div>
+  ${trBoardHTML(10)}`;
+  if ($("#trSw")) $("#trSw").onclick = e => { e.preventDefault(); try { localStorage.removeItem("trP_" + k); } catch {} render(); };
+  el.querySelectorAll("[data-tro]").forEach(b => b.onclick = () => { S._trO = b.dataset.tro; render(); window.scrollTo(0, 0); });
+  if ($("#trTrackCert")) $("#trTrackCert").onclick = () => trTrackCertPrint(P, last, T.length);
+}
+function trCourse(el, c, T, P){
+  const k = trMeK(), sb = trSubOf(c.id, k, P.pid), st = (sb || {}).status || "", now = Date.now(), idx = T.indexOf(c), step = Number(c.step) || idx + 1, lv = TR_LVL(step);
+  const minMs = (Number(c.minMin) || 20) * 60e3, limMs = (Number(c.lim) || 10) * 60e3;
+  const openAt = sb ? tsMs0(sb.openedAt) : 0, readyIn = openAt ? Math.max(0, openAt + minMs - now) : minMs;
+  const endAt = st === "testing" ? tsMs0(sb.startAt) + limMs : 0, left = endAt ? Math.max(0, endAt - now) : 0, Q = c.qs || [];
+  const prevOk = idx <= 0 || (trSubOf(T[idx - 1].id, k, P.pid) || {}).status === "approved";
+  if (!prevOk && !st) { S._trO = null; toast("كمّل الدورة اللي قبلها أول"); return render(); }
+  if (!sb && !S._trOpening) { S._trOpening = true; setDoc(ref(`staffTrainSub/${c.id}__${k}__${P.pid}`), {cid: c.id, who: k, pid: P.pid, name: P.name.slice(0, 80), wlab: trMeLab().slice(0, 60), openedAt: serverTimestamp(), status: "open"}).catch(e => { console.error(e); toast("تعذّر بدء الدورة"); }).finally(() => { S._trOpening = false; }); }
+  const mm = ms => { const m = Math.ceil(ms / 60e3); return m + (m === 1 ? " دقيقة" : m <= 10 ? " دقائق" : " دقيقة"); };
+  const notice = `<div class="card" style="border-right:4px solid var(--gold)"><h3 style="margin-top:0">📋 تنويه قبل الاختبار</h3>
+    <ul style="margin:0;padding-inline-start:20px;line-height:2">
+      <li>الاختبار <b>مرة وحدة فقط</b>. أول ما تضغط «ابدأ» يبدأ الوقت ولا يتوقف حتى لو طلعت من الصفحة أو انقطع النت.</li>
+      <li>فيه <b>${Q.length} سؤال</b> اختيار من متعدد${c.task ? "، و<b>سؤال تطبيقي</b> تكتب إجابته بأسلوبك (30 حرف على الأقل)" : ""}، ومدته <b>${c.lim || 10} دقائق</b>.</li>
+      <li>درجة النجاح <b>${c.pass || 80}%</b>. الخيارات مرتبة بشكل مختلف لكل شخص.</li>
+      <li>إذا خلص الوقت ينسلّم اللي جاوبته تلقائياً، وما تقدر تعدّل بعد التسليم.</li>
+      <li>ما تطلع النتيجة مباشرة: <b>الموارد البشرية</b> تراجع إجاباتك وسؤالك التطبيقي، وتعتمد الدورة أو تعيدها لك مع ملاحظة.</li>
+      <li>بعد الاعتماد تطلع لك <b>شهادة إتمام</b> برمز تحقق، وتنحسب في <b>تقييمك الوظيفي ومسار تطويرك</b>، وتفتح لك الدورة اللي بعدها.</li>
+      <li>إعادة الاختبار ما تصير إلا بقرار من الموارد البشرية.</li></ul>
+    <label class="row" style="gap:6px;margin-top:10px;align-items:flex-start"><input type="checkbox" id="trAgree"><b>قرأت التنويه وفهمت آلية الاختبار، وأقر إني بختبر بنفسي ومن غير مساعدة.</b></label>
+    <button class="btn pri" id="trStart" style="margin-top:10px">ابدأ الاختبار</button></div>`;
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><span class="pill" style="background:${lv[1]};color:#fff">الدورة ${step} من ${T.length} · ${lv[0]}</span><h2 style="margin:6px 0 0">${esc(c.title)}</h2></div><button class="btn sm" id="trBack">→ مساري</button></div></div>
+  ${st === "testing" ? "" : `<div class="card"><div style="white-space:pre-wrap;line-height:2">${esc(c.body || "")}</div>${c.link ? `<p><a href="${esc(c.link)}" target="_blank" rel="noopener">📎 فتح المادة المرفقة</a></p>` : ""}</div>`}
+  ${st === "approved" ? `<div class="card"><div class="notice">✓ اعتمدت الموارد البشرية الدورة${sb.score != null ? ` بنتيجة <b>${sb.score}%</b>` : ""}${sb.note ? ` · ${esc(sb.note)}` : ""}.</div><button class="btn gold" id="trCert" style="margin-top:8px">🏅 شهادة إتمام الدورة</button></div>`
+    : st === "pending" ? `<div class="card"><div class="notice">سلّمت الاختبار ${esc(fmtIso(sb.at))}، وهو الحين عند الموارد البشرية للمراجعة والاعتماد.</div></div>`
+    : st === "rejected" ? `<div class="card"><div class="notice err"><b>ما اعتمدت الموارد البشرية الدورة.</b>${sb.note ? ` ${esc(sb.note)}` : ""}<br>إعادة الاختبار بقرار من الموارد البشرية، تواصل معهم.</div></div>`
+    : st === "testing" ? (left > 0 ? `<div class="card" style="border-right:4px solid var(--gold)"><div class="row" style="justify-content:space-between;align-items:center"><b>📝 الاختبار</b><span class="pill a" id="trClock">باقي ${mm(left)}</span></div>
+        ${Q.map((x, qi) => { const ord = trShuf(c.id + k + P.pid + qi, x.o.length); return `<div style="margin-top:12px"><div><b>${qi + 1}.</b> ${esc(x.q)}</div>${ord.map(oi => `<label class="row" style="gap:6px;margin:4px 0;align-items:flex-start"><input type="radio" name="trq-${qi}" value="${oi}">${esc(x.o[oi])}</label>`).join("")}</div>`; }).join("")}
+        ${c.task ? `<div style="margin-top:14px"><b>✍️ السؤال التطبيقي:</b><div style="white-space:pre-wrap;margin:4px 0">${esc(c.task)}</div><textarea id="trTask" rows="6" maxlength="3000" placeholder="اكتب إجابتك بأسلوبك"></textarea></div>` : ""}
+        <button class="btn pri" id="trSubmit" style="margin-top:12px">تسليم الاختبار</button></div>`
+      : `<div class="card"><div class="notice err">انتهى وقت الاختبار قبل التسليم. تواصل مع الموارد البشرية لإعادة فتحه.</div></div>`)
+    : readyIn > 0 ? `<div class="card"><div class="notice">⏳ ادرس المحتوى بتمعن. الاختبار يفتح بعد <b>${mm(readyIn)}</b> من بداية دراستك.</div></div>` : notice}`;
+  $("#trBack").onclick = () => { S._trO = null; S._trTesting = false; clearInterval(S._trTick); render(); };
+  if ($("#trStart")) $("#trStart").onclick = async e => { if (!$("#trAgree").checked) return toast("اقرأ التنويه وضع علامة الإقرار أول");
+    e.target.disabled = true; try { await setDoc(ref(`staffTrainSub/${c.id}__${k}__${P.pid}`), {status: "testing", startAt: serverTimestamp()}, {merge: true}); S._trTesting = true; logAction("بدء اختبار تدريب داخلي", `${c.title} · ${P.name}`); }
+    catch (x) { e.target.disabled = false; toast(x && x.code === "permission-denied" ? "الاختبار ما فتح للحين، كمّل مدة الدراسة" : "تعذّر فتح الاختبار"); } };
+  if (st === "testing" && left > 0) {
+    S._trTesting = true; clearInterval(S._trTick);
+    const submit = async auto => { clearInterval(S._trTick); const b = $("#trSubmit"); if (b) b.disabled = true;
+      const ans = Q.map((x, qi) => { const r = el.querySelector(`[name="trq-${qi}"]:checked`); return r ? Number(r.value) : -1; });
+      try { await setDoc(ref(`staffTrainSub/${c.id}__${k}__${P.pid}`), {status: "pending", ans, task: (($("#trTask") || {}).value || "").trim().slice(0, 3000), at: new Date().toISOString()}, {merge: true});
+        S._trTesting = false; logAction("تسليم اختبار تدريب داخلي", `${c.title} · ${P.name}`); toast(auto ? "خلص الوقت وانسلّم الاختبار" : "انسلّم الاختبار للموارد البشرية"); render(); }
+      catch (x) { if (b) b.disabled = false; S._trTesting = false; toast("ما انسلّم: انتهى الوقت أو انقطع الاتصال. تواصل مع الموارد البشرية"); render(); } };
+    $("#trSubmit").onclick = () => { if (Q.some((x, qi) => !el.querySelector(`[name="trq-${qi}"]:checked`))) return toast("جاوب على كل الأسئلة"); if (c.task && (($("#trTask") || {}).value || "").trim().length < 30) return toast("اكتب إجابة السؤال التطبيقي (30 حرف على الأقل)"); if (!S._trSure) { S._trSure = 1; $("#trSubmit").textContent = "متأكد؟ ما تقدر تعدّل بعد التسليم"; return; } S._trSure = 0; submit(false); };
+    S._trTick = setInterval(() => { const l = endAt - Date.now(), x = $("#trClock"); if (!x) return clearInterval(S._trTick); if (l <= 15e3) return submit(true); x.textContent = "باقي " + mm(l); }, 5000);
+  } else if (!["approved", "pending", "rejected", "testing"].includes(st) && readyIn > 0) { clearTimeout(S._trWait); S._trWait = setTimeout(() => { if (S._trO === c.id) render(); }, Math.min(readyIn + 1500, 60e3)); }
+  if ($("#trCert")) $("#trCert").onclick = () => trCertPrint(c, sb, step, T.length);
+}
+async function trLoadSigs(){ await Promise.all([["public/stamp", x => { S.stamp = x; }], ["sigs/director", x => { S.sigs.director = x; }]].filter(([p]) => p === "public/stamp" ? S.stamp === undefined : (S.sigs || {}).director === undefined).map(([p, set]) => getDoc(ref(p)).then(x => set(x.exists() ? x.data().img || "" : "")).catch(() => set("")))); }
+async function trQR(code){ try { const qrcode = await loadQR(); const q = qrcode(0, "M"); q.addData(verifyUrl(code)); q.make(); return q.createSvgTag({cellSize: 3, margin: 0}); } catch { return ""; } }
+async function trCertPrint(c, sb, step, of){
+  await trLoadSigs(); const svg = await trQR(sb.code), lv = TR_LVL(step);
+  printFrame("شهادة إتمام · " + c.title, [{noHead: true, noFoot: true, cls: "certp", html: `<div class="c2">
+    <span class="cn tl">${CORNER}</span><span class="cn tr">${CORNER}</span><span class="cn bl">${CORNER}</span><span class="cn br">${CORNER}</span>
+    <img class="c2wm" src="${SITE()}logo-mark-t.png" alt="">
+    <header class="c2hd"><img src="${SITE()}logo-mark-t.png" alt=""><div><b>${INST_AR}</b><span>${INST_EN}</span></div></header>
+    <div class="c2title"><i></i><h1>شهادة إتمام دورة</h1><i></i></div>
+    <div class="c2en">CERTIFICATE OF COMPLETION · ${["", "FOUNDATION", "FOUNDATION", "FOUNDATION", "ADVANCED", "ADVANCED", "ADVANCED", "PROFESSIONAL", "PROFESSIONAL", "PROFESSIONAL", "EXPERT"][step] || "INTERNAL"} LEVEL</div>
+    <p class="c2lead">يشهد ${INST_AR} بأن</p>
+    <div class="c2name">${esc(sb.name || "")}</div>
+    <div class="c2num">${esc(sb.wlab || "")}</div>
+    <p class="c2body">قد أتمّ/ت الدورة رقم ${step} من ${of} في مسار التطوير المهني، واجتاز/ت تقييمها</p>
+    <div class="c2course">«${esc(c.title)}»</div>
+    <div class="c2facts"><span><small>المستوى</small><b style="color:${lv[1]}">${lv[0]}</b></span><span><small>نتيجة التقييم</small>${sb.score}%</span><span><small>اعتمدتها</small>الموارد البشرية</span></div>
+    <p class="c2date">وأُصدرت هذه الشهادة بتاريخ ${esc(bothDates(String(sb.decidedAt || "").slice(0, 10)))}</p>
+    <div class="c2sig"><div class="s"><span>الموارد البشرية</span></div><div class="q">${svg}<small>للتحقق: ${esc(sb.code)}</small></div><div class="s">${sgImg("director")}${stpImg()}<span>المدير التنفيذي</span></div></div>
+  </div>`}], true, "الإدارة العامة");
+  logAction("طباعة شهادة تدريب داخلي", `${c.title} · ${sb.name || ""} · ${sb.code}`);
+}
+async function trTrackCertPrint(P, last, of){
+  await trLoadSigs(); const svg = await trQR(last.trackCode);
+  printFrame("شهادة إتمام المسار · " + P.name, [{noHead: true, noFoot: true, cls: "certp", html: `<div class="c2" style="border-color:#8A1C2B">
+    <span class="cn tl">${CORNER}</span><span class="cn tr">${CORNER}</span><span class="cn bl">${CORNER}</span><span class="cn br">${CORNER}</span>
+    <img class="c2wm" src="${SITE()}logo-mark-t.png" alt="">
+    <header class="c2hd"><img src="${SITE()}logo-mark-t.png" alt=""><div><b>${INST_AR}</b><span>${INST_EN}</span></div></header>
+    <div class="c2title"><i></i><h1>شهادة إتمام المسار المهني</h1><i></i></div>
+    <div class="c2en">PROFESSIONAL DEVELOPMENT TRACK · ${of} COURSES COMPLETED</div>
+    <p class="c2lead">يشهد ${INST_AR} بأن</p>
+    <div class="c2name">${esc(P.name)}</div>
+    <div class="c2num">${esc(last.wlab || "")}</div>
+    <p class="c2body">قد أتمّ/ت بنجاح جميع دورات مسار التطوير المهني (${of} دورات) من المستوى الأساسي حتى مستوى الخبير، واجتاز/ت تقييماتها واعتمادها</p>
+    <div class="c2course">«مسار ${esc(last.wlab || "")}»</div>
+    <div class="c2facts"><span><small>عدد الدورات</small>${of}</span><span><small>المستوى</small><b style="color:#8A1C2B">مستوى الخبير</b></span><span><small>اعتمدتها</small>الموارد البشرية</span></div>
+    <p class="c2date">وأُصدرت هذه الشهادة بتاريخ ${esc(bothDates(String(last.decidedAt || "").slice(0, 10)))}</p>
+    <div class="c2sig"><div class="s"><span>الموارد البشرية</span></div><div class="q">${svg}<small>للتحقق: ${esc(last.trackCode)}</small></div><div class="s">${sgImg("director")}${stpImg()}<span>المدير التنفيذي</span></div></div>
+  </div>`}], true, "الإدارة العامة");
+  logAction("طباعة شهادة إتمام المسار", `${P.name} · ${last.trackCode}`);
+}
+
+/* الموارد البشرية: مراجعة الاختبارات واعتمادها */
+function trApproveTab(el){
+  watchTrain(); watchSeal(); if (!S.train || !S.trSubs) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
+  const f = S._taF || "pending", C = Object.fromEntries(S.train.map(c => [c.id, c]));
+  const L = Object.values(S.trSubs).filter(x => C[x.cid] && (f === "all" ? true : f === "stuck" ? x.status === "testing" && tsMs0(x.startAt) + (Number(C[x.cid].lim) || 10) * 60e3 < Date.now() : x.status === f)).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+  const need = L.filter(x => x.status === "pending").map(x => x.cid).filter(id => !(S._trKeys || {})[id]);
+  if (need.length) { S._trKeys = S._trKeys || {}; [...new Set(need)].forEach(id => { S._trKeys[id] = {a: null}; getDoc(ref("staffTrainKey/" + id)).then(d => { S._trKeys[id] = d.exists() ? d.data() : {a: []}; render(); }).catch(() => { S._trKeys[id] = {a: []}; }); }); }
+  const sc = x => { const a = ((S._trKeys || {})[x.cid] || {}).a; if (!a) return null; const Q = C[x.cid].qs || []; return Q.length ? Math.round((x.ans || []).filter((v, i) => v === a[i]).length / Q.length * 100) : 100; };
+  const mins = (a, b) => { const d = (tsMs0(b) - tsMs0(a)) / 60e3; return d > 0 ? Math.round(d) : 0; };
+  el.innerHTML = `<div class="card"><h2 style="margin-top:0">🎓 اعتماد التدريب الداخلي</h2><p class="muted" style="margin:0 0 8px">راجع اختبار كل موظف أو مدرب: النتيجة، ومدة الدراسة، ومدة الاختبار، والسؤال التطبيقي. الشهادة ما تطلع إلا بعد اعتمادك، والدورة اللي بعدها ما تفتح إلا بعده. اعتمد السؤال التطبيقي بجدية: هو اللي يعطي الشهادة قيمتها.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${[["pending", "بانتظار الاعتماد"], ["stuck", "انتهى وقتها بدون تسليم"], ["approved", "المعتمدة"], ["rejected", "غير المعتمدة"], ["all", "الكل"], ["board", "🏅 لوحة الإنجاز"]].map(([k, v]) => `<button class="btn sm ${f === k ? "pri" : ""}" data-taf="${k}">${v}</button>`).join("")}</div></div>
+  ${f === "board" ? trBoardHTML() : `<div class="list">${L.map(x => { const c = C[x.cid], s = x.status === "pending" ? sc(x) : x.score, pass = s != null && s >= (Number(c.pass) || 80), a = ((S._trKeys || {})[x.cid] || {}).a;
+    return `<div class="card" style="margin:0 0 10px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><div><b>${esc(x.name || "")}</b> <span class="muted">· ${esc(x.wlab || x.who)}</span><div class="muted">الدورة ${esc(c.step || "")}: ${esc(c.title)}</div></div>
+      <div class="row" style="gap:6px;align-items:center">${s != null ? `<span class="pill ${pass ? "p" : "a"}">${s}%</span>` : ""}<span class="pill">${{pending: "بانتظار الاعتماد", approved: "معتمدة", rejected: "غير معتمدة", testing: "اختبار مفتوح", open: "قيد الدراسة"}[x.status] || x.status}</span></div></div>
+      <div class="muted" style="font-size:13px;margin-top:4px">بدأ الدراسة ${esc(fmtIso(new Date(tsMs0(x.openedAt) || Date.now()).toISOString()))}${x.startAt ? ` · درس ${mins(x.openedAt, x.startAt)} دقيقة` : ""}${x.at && x.startAt ? ` · الاختبار ${mins(x.startAt, x.at)} دقيقة` : ""}${x.tries ? ` · محاولة رقم ${x.tries + 1}${x.lastScore != null ? ` (السابقة ${x.lastScore}%)` : ""}` : ""}</div>
+      ${x.status === "pending" && a ? `<details style="margin-top:6px"><summary class="muted" style="cursor:pointer">الإجابات</summary><ol>${(c.qs || []).map((q, i) => `<li>${esc(q.q)}<br><span class="${(x.ans || [])[i] === a[i] ? "k-p" : "k-a"}">${(x.ans || [])[i] === a[i] ? "✓" : "✗"} ${esc(q.o[(x.ans || [])[i]] ?? "ما جاوب")}</span>${(x.ans || [])[i] !== a[i] ? ` <span class="muted">(الصحيح: ${esc(q.o[a[i]])})</span>` : ""}</li>`).join("")}</ol></details>` : ""}
+      ${x.task ? `<div style="margin-top:6px"><b>السؤال التطبيقي:</b> <span class="muted">${esc(c.task || "")}</span><div style="white-space:pre-wrap;background:var(--soft,#f6f8f6);padding:8px;border-radius:8px;margin-top:4px">${esc(x.task)}</div></div>` : ""}
+      ${x.note ? `<p class="muted" style="margin:6px 0 0">ملاحظتك: ${esc(x.note)}</p>` : ""}
+      ${RO() ? "" : `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${x.status === "pending" ? `<input type="text" id="tan-${esc(x.id)}" maxlength="300" class="grow" placeholder="ملاحظة للموظف (إلزامية عند عدم الاعتماد)"><button class="btn sm pri" data-taok="${esc(x.id)}" ${s == null || !pass ? "disabled" : ""}>اعتماد وإصدار الشهادة</button><button class="btn sm danger" data-tano="${esc(x.id)}">عدم الاعتماد</button>` : ""}
+        ${["rejected", "testing"].includes(x.status) || (x.status === "pending" && s != null && !pass) ? `<button class="btn sm" data-tare="${esc(x.id)}">السماح بإعادة الاختبار</button>` : ""}</div>`}
+    </div>`; }).join("") || `<div class="card empty">ما فيه شي هنا.</div>`}</div>`}`;
+  el.querySelectorAll("[data-taf]").forEach(b => b.onclick = () => { S._taF = b.dataset.taf; render(); });
+  const get = id => S.trSubs[id];
+  el.querySelectorAll("[data-taok]").forEach(b => b.onclick = async () => { const x = get(b.dataset.taok), c = C[x.cid], s = sc(x); if (s == null) return;
+    b.disabled = true; const code = certCode(), now = new Date().toISOString();
+    const T = trTrack(x.who), doneIds = new Set(T.filter(t => (S.trSubs[`${t.id}__${x.who}__${x.pid}`] || {}).status === "approved").map(t => t.id)); doneIds.add(c.id);
+    const full = T.length >= 10 && T.every(t => doneIds.has(t.id)), tcode = full ? certCode() : "";
+    try { const bt = writeBatch(db);
+      bt.set(ref("staffTrainSub/" + x.id), {status: "approved", score: s, code, decidedAt: now, by: S.adminRole, note: ($("#tan-" + x.id).value || "").trim().slice(0, 300), ...(full ? {trackCode: tcode} : {})}, {merge: true});
+      bt.set(ref("staffTrain/" + c.id), {done: {[`${x.who}__${x.pid}`]: {name: x.name || "", wlab: x.wlab || "", score: s, code, at: now}}}, {merge: true});
+      bt.set(ref("certs/" + code), {code, kind: "staff", name: x.name || "", dept: x.wlab || "", course: c.title, step: Number(c.step) || 0, score: s, date: today(), at: now});
+      if (full) bt.set(ref("certs/" + tcode), {code: tcode, kind: "staffTrack", name: x.name || "", dept: x.wlab || "", course: "مسار التطوير المهني (" + T.length + " دورات)", date: today(), at: now});
+      await bt.commit(); logAction("اعتماد تدريب داخلي", `${c.title} · ${x.name} · ${s}% · ${code}${full ? " · أكمل المسار " + tcode : ""}`); toast(full ? "🏆 اعتُمد، وأكمل المسار كامل وطلعت له شهادة المسار" : "اعتُمد وطلعت الشهادة للموظف"); }
+    catch (e) { b.disabled = false; handleWriteErr(e); } });
+  el.querySelectorAll("[data-tano]").forEach(b => b.onclick = async () => { const x = get(b.dataset.tano), note = ($("#tan-" + x.id).value || "").trim(); if (note.length < 5) return toast("اكتب سبب عدم الاعتماد");
+    try { await setDoc(ref("staffTrainSub/" + x.id), {status: "rejected", score: sc(x), note: note.slice(0, 300), decidedAt: new Date().toISOString(), by: S.adminRole}, {merge: true}); logAction("عدم اعتماد تدريب داخلي", `${C[x.cid].title} · ${x.name}`); toast("انحفظ وظهر للموظف"); } catch (e) { handleWriteErr(e); } });
+  el.querySelectorAll("[data-tare]").forEach(b => b.onclick = async () => { const x = get(b.dataset.tare); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟ يرجع يدرس ويختبر من جديد"; return; }
+    try { await setDoc(ref("staffTrainSub/" + x.id), {status: "open", openedAt: serverTimestamp(), tries: (Number(x.tries) || 0) + 1, lastScore: x.score ?? sc(x) ?? null, ans: [], task: "", startAt: null}, {merge: true}); logAction("إعادة فتح اختبار تدريب داخلي", `${C[x.cid].title} · ${x.name || x.wlab}`); toast("انفتح له من جديد"); } catch (e) { handleWriteErr(e); } });
+}
+
+/* الإدارة العامة: إعداد الدورات (الإجابات تنحفظ منفصلة) ومتابعة المسارات */
+function trAdminTab(el){
+  const ed = S._trEd, C = S.train.slice().sort((a, b) => String(a.aud || "").localeCompare(String(b.aud || "")) || (Number(a.step) || 0) - (Number(b.step) || 0)), subs = Object.values(S.trSubs || {});
+  if (S._trMig === undefined) { S._trMig = 1; C.filter(c => typeof c.quiz === "string").forEach(c => { const P = trParse(c.quiz), b = writeBatch(db); b.set(ref("staffTrain/" + c.id), {...Object.fromEntries(Object.entries(c).filter(([k]) => !["id", "quiz", "done"].includes(k))), qs: P.map(x => ({q: x.q, o: x.o})), done: {}}); b.set(ref("staffTrainKey/" + c.id), {a: P.map(x => x.a)}); b.commit().catch(e => console.error(e)); }); }
+  const audLab = a => !(a || []).length ? "كل الإدارات" : a.map(k => k === "trainers" ? "المدربين" : ROLES[k] || k).join("، ");
+  const miss = TRAIN_BANK.filter(b => !C.some(c => c.title === b.title)), tf = S._trF || "all";
+  const shown = C.filter(c => tf === "all" || (tf === "common" ? !(c.aud || []).length : (c.aud || []).includes(tf)));
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">🎓 مسارات التدريب الداخلي</h2>
+      ${ed ? "" : `<div class="row" style="gap:6px;flex-wrap:wrap">${miss.length ? `<button class="btn sm gold" id="trSeed">✨ إضافة المسارات الجاهزة (${miss.length} دورة)</button>` : ""}<button class="btn sm pri" id="trNew">➕ دورة جديدة</button><button class="btn sm" data-dgo="trapp">مراجعة الاختبارات${trAppBadge()}</button></div>`}</div>
+    <p class="muted" style="margin:6px 0 0">لكل قسم مسار من 10 دورات متسلسلة: 1–4 مشتركة لكل الإدارات، و5–10 خاصة بالقسم، وللمدربين مسار كامل. كل دورة: مدة دراسة، واختبار مرة وحدة بوقت، وسؤال تطبيقي، واعتماد الموارد البشرية، وشهادة برمز تحقق. ومن يكمل العشر ينال شهادة المسار.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "الكل"], ["common", "المشتركة"], ["trainers", "المدربين"], ...TR_DEPTS.map(k => [k, ROLES[k] || k])].map(([k, v]) => `<button class="btn sm ${tf === k ? "pri" : ""}" data-trf="${k}">${esc(v)}</button>`).join("")}</div></div>
+  ${ed ? `<div class="card" style="border-right:4px solid var(--gold)"><h3 style="margin-top:0">${ed.id ? "تعديل دورة" : "دورة جديدة"}</h3>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><label class="f grow">العنوان<input type="text" id="trT" maxlength="100" value="${esc(ed.title || "")}"></label><label class="f" style="width:130px">ترتيبها في المسار<input type="number" id="trStep" min="1" max="20" value="${esc(ed.step || 1)}"></label></div>
+    <div style="margin-top:8px"><span class="muted">لمين الدورة؟ (بدون اختيار = كل الإدارات، والمدربين لازم تختارهم)</span><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px"><label class="row" style="gap:4px"><input type="checkbox" data-tra="trainers" ${(ed.aud || []).includes("trainers") ? "checked" : ""}><b>المدربين</b></label>${TR_DEPTS.map(k => `<label class="row" style="gap:4px"><input type="checkbox" data-tra="${k}" ${(ed.aud || []).includes(k) ? "checked" : ""}>${esc(ROLES[k] || k)}</label>`).join("")}</div></div>
+    <label class="f" style="margin-top:8px">المحتوى (اللي يدرسه)<textarea id="trB" rows="10" maxlength="12000">${esc(ed.body || "")}</textarea></label>
+    <label class="f" style="margin-top:6px">رابط مادة إضافية (اختياري)<input type="url" id="trL" dir="ltr" value="${esc(ed.link || "")}"></label>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><label class="f" style="width:170px">مدة الدراسة الدنيا (دقيقة)<input type="number" id="trM" min="5" max="240" value="${esc(ed.minMin || 20)}"></label><label class="f" style="width:150px">مدة الاختبار (دقيقة)<input type="number" id="trLim" min="3" max="120" value="${esc(ed.lim || 10)}"></label><label class="f" style="width:150px">درجة النجاح %<input type="number" id="trP" min="50" max="100" value="${esc(ed.pass || 80)}"></label></div>
+    <label class="f" style="margin-top:6px">أسئلة الاختبار (سؤال في كل سطر، الخيارات بعد |، والصحيحة قبلها *)<textarea id="trQ" rows="8" maxlength="12000" placeholder="وين ترد على طلبات الطلاب؟ | من واتسابك الشخصي | *من البوابة | بالاتصال">${esc(ed.qtext || "")}</textarea></label>
+    <label class="f" style="margin-top:6px">السؤال التطبيقي (تقيّمه الموارد البشرية)<textarea id="trTk" rows="3" maxlength="2000">${esc(ed.task || "")}</textarea></label>
     <div class="row" style="gap:6px;margin-top:8px"><button class="btn pri sm" id="trS">حفظ</button><button class="btn sm" id="trC">إلغاء</button>${ed.id ? `<button class="btn sm danger" id="trD">حذف</button>` : ""}</div></div>` : ""}
-  <div class="list">${L.map(c => { const n = Object.keys(c.done || {}).length;
-    return `<div class="card" style="margin:0 0 8px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><div><b>${esc(c.title)}</b> ${trParse(c.quiz).length ? `<span class="pill">${trParse(c.quiz).length} أسئلة</span> ` : ""}${doneMe(c) ? `<span class="pill p">أتممتها ✓${doneMe(c).score != null ? " · " + doneMe(c).score + "%" : ""}</span>` : isA || RO() ? "" : triedMe(c) ? `<span class="pill a">ما اجتزت التقييم (${triedMe(c).score}%)</span>` : `<span class="pill l">مطلوبة</span>`}
-        ${isA || RO() ? `<div class="muted" style="font-size:12px;line-height:1.8">${n ? Object.entries(c.done).map(([k, d]) => `${esc(ROLES[k] || k)}: ${trPass(d) ? "✓" : "✗"} ${esc(d.name || "")}${d.score != null ? ` · ${d.score}%` : " · بدون تقييم"}${d.tries > 1 ? ` · ${d.tries} محاولات` : ""}`).join("<br>") : "ما أحد أتمّها للحين"}</div>` : ""}</div>
-      <div class="row" style="gap:6px"><button class="btn sm" data-tro="${esc(c.id)}">${open && open.id === c.id ? "إغلاق" : "فتح"}</button>${isA ? `<button class="btn sm" data-tre="${esc(c.id)}">تعديل</button>` : ""}</div></div>
-      ${open && open.id === c.id ? `<div style="white-space:pre-wrap;line-height:1.9;margin-top:10px">${esc(c.body || "")}</div>${c.link ? `<a href="${esc(c.link)}" target="_blank" rel="noopener">فتح المادة المرفقة</a>` : ""}
-        ${isA || RO() ? (trParse(c.quiz).length ? `<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">أسئلة التقييم (${trParse(c.quiz).length})</summary><ol>${trParse(c.quiz).map(x => `<li>${esc(x.q)} <span class="muted">← ${esc(x.o[x.a])}</span></li>`).join("")}</ol></details>` : "")
-          : doneMe(c) ? `<div class="row" style="gap:6px;margin-top:10px"><button class="btn sm gold" data-trc="${esc(c.id)}">🏅 شهادة الإتمام</button></div>`
-          : `${trParse(c.quiz).length ? `<div class="card" style="margin:12px 0 0;background:var(--soft,#f6f8f6)"><b>📝 تقييم الدورة</b> <span class="muted">(تحتاج ${TR_MIN}% أو أكثر)</span>${trParse(c.quiz).map((x, qi) => `<div style="margin-top:10px"><div><b>${qi + 1}.</b> ${esc(x.q)}</div>${x.o.map((o, oi) => `<label class="row" style="gap:6px;margin:4px 0;align-items:flex-start"><input type="radio" name="trq-${esc(c.id)}-${qi}" value="${oi}">${esc(o)}</label>`).join("")}</div>`).join("")}</div>` : ""}
-            <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><input type="text" id="trN-${esc(c.id)}" maxlength="80" placeholder="اسمك الكامل" class="grow" value="${esc((triedMe(c) || {}).name || "")}"><button class="btn sm pri" data-trd="${esc(c.id)}">${trParse(c.quiz).length ? "تسليم التقييم" : "قرأتها وأتممتها"}</button></div>`}` : ""}</div>`; }).join("") || `<div class="card empty">ما فيه دورات للحين.</div>`}</div>`;
-  el.querySelectorAll("[data-tro]").forEach(b => b.onclick = () => { S._trO = S._trO === b.dataset.tro ? null : b.dataset.tro; render(); });
-  el.querySelectorAll("[data-tre]").forEach(b => b.onclick = () => { S._trEd = {...S.train.find(c => c.id === b.dataset.tre)}; render(); });
+  <div class="list">${shown.map(c => { const X = subs.filter(x => x.cid === c.id), ok = X.filter(x => x.status === "approved").length, lv = TR_LVL(Number(c.step) || 1);
+    return `<div class="card" style="margin:0 0 8px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><div><span class="pill" style="background:${lv[1]};color:#fff">${esc(c.step || "?")}</span> <b>${esc(c.title)}</b> <span class="pill">${esc(audLab(c.aud))}</span><div class="muted" style="font-size:13px">${(c.qs || []).length} أسئلة · دراسة ${c.minMin || 20} د · اختبار ${c.lim || 10} د · نجاح ${c.pass || 80}%${c.task ? " · سؤال تطبيقي" : ""}</div></div>
+      <div class="row" style="gap:6px"><span class="pill p">${ok} معتمد</span>${X.length - ok ? `<span class="pill l">${X.length - ok} قيد التنفيذ</span>` : ""}<button class="btn sm" data-tre="${esc(c.id)}">تعديل</button></div></div></div>`; }).join("") || `<div class="card empty">ما فيه دورات هنا. ابدأ بالمسارات الجاهزة.</div>`}</div>
+  ${trBoardHTML()}`;
+  el.querySelectorAll("[data-dgo]").forEach(b => b.onclick = () => { S.aTab = b.dataset.dgo; render(); });
+  el.querySelectorAll("[data-trf]").forEach(b => b.onclick = () => { S._trF = b.dataset.trf; render(); });
+  el.querySelectorAll("[data-tre]").forEach(b => b.onclick = async () => { const c = C.find(x => x.id === b.dataset.tre); let a = [];
+    try { const d = await getDoc(ref("staffTrainKey/" + c.id)); a = d.exists() ? d.data().a || [] : []; } catch {}
+    S._trEd = {...c, qtext: (c.qs || []).map((q, i) => [q.q, ...q.o.map((o, oi) => (oi === a[i] ? "*" : "") + o)].join(" | ")).join("\n")}; render(); window.scrollTo(0, 0); });
   if ($("#trNew")) $("#trNew").onclick = () => { S._trEd = {}; render(); };
   if ($("#trC")) $("#trC").onclick = () => { S._trEd = null; render(); };
-  if ($("#trS")) $("#trS").onclick = async e => { const title = $("#trT").value.trim(), body = $("#trB").value.trim(), qz = $("#trQ").value.trim(); if (!title || body.length < 10) return toast("اكتب العنوان والمحتوى");
-    if (qz) { const bad = qz.split("\n").map(l => l.trim()).filter(Boolean).filter(l => !trParse(l).length); if (bad.length) return toast(`فيه ${bad.length} سؤال صيغته غلط: لازم خيارين على الأقل بعد | وواحد منهم يبدأ بـ *`); }
+  if ($("#trS")) $("#trS").onclick = async e => {
+    const title = $("#trT").value.trim(), body = $("#trB").value.trim(), qt = $("#trQ").value.trim(), P = trParse(qt);
+    if (!title || body.length < 20) return toast("اكتب العنوان والمحتوى");
+    const bad = qt.split("\n").map(l => l.trim()).filter(Boolean).filter(l => !trParse(l).length); if (bad.length) return toast(`فيه ${bad.length} سؤال صيغته غلط: خيارين على الأقل بعد | وواحد منهم يبدأ بـ *`);
+    if (P.length < 3) return toast("حط 3 أسئلة على الأقل");
     e.target.disabled = true; const id = ed.id || "tr-" + uid() + uid();
-    try { await setDoc(ref("staffTrain/" + id), {title: title.slice(0, 100), body: body.slice(0, 8000), quiz: $("#trQ").value.trim().slice(0, 6000), link: $("#trL").value.trim().slice(0, 400), aud: [...el.querySelectorAll("[data-tra]:checked")].map(x => x.dataset.tra), at: ed.at || new Date().toISOString(), done: ed.done || {}}); S._trEd = null; toast("انحفظ"); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
-  if ($("#trD")) $("#trD").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "متأكد؟"; return; } try { await deleteDoc(ref("staffTrain/" + ed.id)); S._trEd = null; } catch (x) { handleWriteErr(x); } };
-  if ($("#trSeed")) $("#trSeed").onclick = async e => { e.target.disabled = true; try { const b = writeBatch(db); TRAIN_SEED.forEach(([t, x], i) => b.set(ref("staffTrain/tr-" + uid() + uid()), {title: t, body: x, quiz: TRAIN_QZ[i] || "", link: "", aud: [], at: new Date().toISOString(), done: {}})); await b.commit(); toast("انضافت"); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
-  el.querySelectorAll("[data-trd]").forEach(b => b.onclick = async () => { const c = S.train.find(x => x.id === b.dataset.trd), name = ($("#trN-" + c.id).value || "").trim(); if (name.split(/\s+/).length < 2) return toast("اكتب اسمك الكامل");
-    const Q = trParse(c.quiz), ans = Q.map((x, qi) => { const r = el.querySelector(`[name="trq-${c.id}-${qi}"]:checked`); return r ? Number(r.value) : -1; });
-    if (ans.some(a => a < 0)) return toast("جاوب على كل الأسئلة");
-    const score = Q.length ? Math.round(ans.filter((a, qi) => a === Q[qi].a).length / Q.length * 100) : null, pass = score == null || score >= TR_MIN, tries = (Number((triedMe(c) || {}).tries) || 0) + 1;
-    b.disabled = true;
-    try { await setDoc(ref("staffTrain/" + c.id), {done: {[me]: {name: name.slice(0, 80), at: new Date().toISOString(), score, tries, pass}}}, {merge: true});
-      logAction(pass ? "إتمام دورة تدريب داخلي" : "محاولة تقييم دورة لم تجتز", `${c.title} · ${name}${score != null ? " · " + score + "%" : ""}`);
-      toast(pass ? `مبروك، أتممت الدورة${score != null ? ` بنتيجة ${score}%` : ""}` : `نتيجتك ${score}%، تحتاج ${TR_MIN}%. راجع الدورة وحاول مرة ثانية`); }
-    catch (x) { b.disabled = false; handleWriteErr(x); } });
-  el.querySelectorAll("[data-trc]").forEach(b => b.onclick = async () => { const c = S.train.find(x => x.id === b.dataset.trc), d = (c.done || {})[me] || {};
-    await Promise.all([["public/stamp", x => { S.stamp = x; }], ["sigs/director", x => { S.sigs.director = x; }]].filter(([p]) => p === "public/stamp" ? S.stamp === undefined : (S.sigs || {}).director === undefined).map(([p, set]) => getDoc(ref(p)).then(x => set(x.exists() ? x.data().img || "" : "")).catch(() => set(""))));
-    const no = "TR-" + String(c.id).slice(-5).toUpperCase() + "-" + me.slice(0, 3).toUpperCase();
-    printFrame("شهادة إتمام · " + c.title, [{noHead: true, noFoot: true, cls: "certp", html: `<div class="c2">
-      <span class="cn tl">${CORNER}</span><span class="cn tr">${CORNER}</span><span class="cn bl">${CORNER}</span><span class="cn br">${CORNER}</span>
-      <img class="c2wm" src="${SITE()}logo-mark-t.png" alt="">
-      <header class="c2hd"><img src="${SITE()}logo-mark-t.png" alt=""><div><b>${INST_AR}</b><span>${INST_EN}</span></div></header>
-      <div class="c2title"><i></i><h1>شهادة إتمام</h1><i></i></div>
-      <div class="c2en">CERTIFICATE OF COMPLETION · STAFF TRAINING</div>
-      <p class="c2lead">يشهد ${INST_AR} بأن الموظف/ـة</p>
-      <div class="c2name">${esc(d.name || "")}</div>
-      <div class="c2num">${esc(ROLES[me] || me)}</div>
-      <p class="c2body">قد أتمّ/ت برنامج التدريب الداخلي للموظفين</p>
-      <div class="c2course">«${esc(c.title)}»</div>
-      <div class="c2facts"><span><small>نوع التدريب</small>تدريب داخلي للموظفين</span>${d.score != null ? `<span><small>نتيجة التقييم</small>${d.score}%</span>` : ""}<span><small>رقم الشهادة</small><b dir="ltr">${no}</b></span></div>
-      <p class="c2date">وأُصدرت هذه الشهادة بتاريخ ${esc(bothDates(String(d.at || "").slice(0, 10)))}</p>
-      <div class="c2sig"><div class="s"><span>الموارد البشرية</span></div><div class="q"></div><div class="s">${sgImg("director")}${stpImg()}<span>المدير التنفيذي</span></div></div>
-    </div>`}], true, "الإدارة العامة"); logAction("طباعة شهادة تدريب داخلي", `${c.title} · ${d.name || ""}`); });
+    try { const b = writeBatch(db);
+      b.set(ref("staffTrain/" + id), {title: title.slice(0, 100), body: body.slice(0, 12000), link: $("#trL").value.trim().slice(0, 400), aud: [...el.querySelectorAll("[data-tra]:checked")].map(x => x.dataset.tra), step: Math.round(Math.max(1, Number($("#trStep").value) || 1)), minMin: Math.round(Math.max(5, Number($("#trM").value) || 20)), lim: Math.round(Math.max(3, Number($("#trLim").value) || 10)), pass: Math.round(Math.min(100, Math.max(50, Number($("#trP").value) || 80))), task: $("#trTk").value.trim().slice(0, 2000), qs: P.map(x => ({q: x.q, o: x.o})), at: ed.at || new Date().toISOString(), done: ed.done || {}});
+      b.set(ref("staffTrainKey/" + id), {a: P.map(x => x.a)}); await b.commit(); S._trEd = null; toast("انحفظت"); logAction("دورة تدريب داخلي", title); }
+    catch (x) { e.target.disabled = false; handleWriteErr(x); } };
+  if ($("#trD")) $("#trD").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "متأكد؟"; return; } try { const b = writeBatch(db); b.delete(ref("staffTrain/" + ed.id)); b.delete(ref("staffTrainKey/" + ed.id)); await b.commit(); S._trEd = null; } catch (x) { handleWriteErr(x); } };
+  if ($("#trSeed")) $("#trSeed").onclick = async e => { e.target.disabled = true; e.target.textContent = "جاري الإضافة…";
+    try { for (let i = 0; i < miss.length; i += 100) { const b = writeBatch(db); miss.slice(i, i + 100).forEach(x => { const id = "tr-" + uid() + uid(), P = trParse(x.q);
+          b.set(ref("staffTrain/" + id), {title: x.title, body: x.body, link: "", aud: x.aud, step: x.step, minMin: x.min, lim: x.lim, pass: 80, task: x.task, qs: P.map(y => ({q: y.q, o: y.o})), at: new Date().toISOString(), done: {}});
+          b.set(ref("staffTrainKey/" + id), {a: P.map(y => y.a)}); }); await b.commit(); }
+      toast(`انضافت ${miss.length} دورة`); logAction("إضافة مسارات التدريب الجاهزة", String(miss.length)); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
+}
+
+/* ---- ✍️ موافقة التوقيع والختم ----
+   أي مستند يطبعه موظف أو مدرب وفيه توقيع المدير التنفيذي أو ختم المعهد ما ينطبع بهم إلا بموافقة المدير التنفيذي.
+   قبل الطباعة يطلع له خياران: يرسل طلب موافقة، أو يطبع بدون توقيع وختم (تبقى خاناتهم فاضية للتوقيع اليدوي).
+   الموافقة تخص نفس المستند بالضبط (بصمة محتواه)، وصالحة 7 أيام وبعدد طبعات يحدده المدير.
+   sealReqs/{id} بيانات الطلب · sealDocs/{id} نسخة المستند بدون صور (للمعاينة وإعادة الطباعة) */
+const SEAL_BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const sealExempt = () => S.adminRole === "admin" || !["admin", "trainer"].includes(S.role);
+const sealHas = h => (okImg((S.sigs || {}).director) && h.includes(S.sigs.director)) || (okImg(S.stamp) && h.includes(S.stamp));
+const sealTok = h => { Object.entries(S.sigs || {}).forEach(([k, v]) => { if (okImg(v)) h = h.split(v).join(`%%SG:${k}%%`); }); if (okImg(S.stamp)) h = h.split(S.stamp).join("%%SG:stamp%%"); return h.replace(/data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+/g, SEAL_BLANK); };
+const sealStrip = h => { [okImg((S.sigs || {}).director) && S.sigs.director, okImg(S.stamp) && S.stamp].filter(Boolean).forEach(v => { h = h.split(v).join(SEAL_BLANK); }); return h; };
+const sealUntok = (h, withSeal) => h.replace(/%%SG:([a-z]+)%%/g, (m, k) => (k === "stamp" || k === "director") && !withSeal ? SEAL_BLANK : k === "stamp" ? (okImg(S.stamp) ? S.stamp : SEAL_BLANK) : okImg((S.sigs || {})[k]) ? S.sigs[k] : SEAL_BLANK);
+const sealKey = (title, pages) => { let h = 2166136261; const t = title + "\u0001" + pages.map(p => sealTok(p.html || "")).join("\u0002"); for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619) >>> 0; return h.toString(36) + "-" + t.length.toString(36); };
+const sealBadge = () => { const n = (S.sealReqs || []).filter(r => r.status === "new").length; return n ? ` (${n})` : ""; };
+const sealMine = () => (S.sealReqs || []).filter(r => r.byEmail === (S.authUser || {}).email);
+const sealValid = r => r.status === "approved" && tsMs0(r.expAt) > Date.now() && (Number(r.uses) || 0) < (Number(r.max) || 1);
+function watchSeal(){
+  if (S._sealSub || !S.authUser) return; S._sealSub = true;
+  const all = S.adminRole === "admin" || RO();
+  S.subs.push(onSnapshot(all ? query(collection(db, "sealReqs"), orderBy("at", "desc"), limit(200)) : query(collection(db, "sealReqs"), where("byEmail", "==", S.authUser.email)), snap => {
+    const old = Object.fromEntries((S.sealReqs || []).map(r => [r.id, r.status]));
+    S.sealReqs = snap.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+    if (!all && S._sealSeen) S.sealReqs.filter(r => old[r.id] === "new" && r.status !== "new").forEach(r => toast(r.status === "approved" ? `✍️ وافق المدير التنفيذي على «${r.title}»، اطبعه الحين بالتوقيع والختم` : `✍️ ما وافق المدير التنفيذي على «${r.title}»${r.note ? ": " + r.note : ""}`));
+    S._sealSeen = true;
+    if (S.aTab === "seal" || $("#sealM")) { if ($("#sealM") && S._sealArgs) sealDialog(...S._sealArgs); else if (!busyEditing()) render(); } else afterData();
+  }, () => { S.sealReqs = []; }));
+  S.subs.push(() => { S._sealSub = false; S.sealReqs = null; S._sealSeen = false; });
+}
+/* يرجع true إذا وقف الطباعة وفتح نافذة الخيارات */
+function sealGate(title, pages, land, dept){
+  if (sealExempt() || S._sealPass) return false;
+  if (!sealHas(pages.map(p => p.html || "").join(""))) return false;
+  watchSeal(); sealDialog(title, pages, land, dept); return true;
+}
+const sealClose = () => { $("#modal").classList.remove("on"); S._sealArgs = null; };
+function sealDialog(title, pages, land, dept){
+  S._sealArgs = [title, pages, land, dept];
+  const key = sealKey(title, pages), mine = sealMine().filter(r => r.key === key), ok = mine.find(sealValid), wait = mine.find(r => r.status === "new"), no = mine.find(r => r.status === "rejected");
+  $("#modalBox").innerHTML = `<div id="sealM"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">✍️ توقيع المدير التنفيذي والختم</h2><button class="btn sm" id="sealX">إغلاق</button></div>
+    <p style="margin:10px 0 4px"><b>${esc(title)}</b></p>
+    ${ok ? `<div class="notice">✓ وافق المدير التنفيذي على هذا المستند. باقي لك ${(Number(ok.max) || 1) - (Number(ok.uses) || 0)} طبعة، والموافقة صالحة حتى ${esc(fmtIso(new Date(tsMs0(ok.expAt)).toISOString()))}.</div>
+      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn gold" id="sealUse">🖨 اطبع بالتوقيع والختم</button><button class="btn" id="sealNo">اطبع بدون توقيع وختم</button></div>`
+    : wait ? `<div class="notice">⏳ طلبك عند المدير التنفيذي من ${esc(fmtIso(wait.at))}. أول ما يوافق يوصلك تنبيه، وتطبعه من نفس المكان أو من «طلباتي» تحت.</div>
+      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn" id="sealNo">اطبع الحين بدون توقيع وختم</button><button class="btn sm danger" id="sealCancel" data-id="${esc(wait.id)}">إلغاء الطلب</button></div>`
+    : `<p class="muted" style="margin:4px 0">هذا المستند فيه توقيع المدير التنفيذي أو ختم المعهد، وما ينطبع بهم إلا بموافقته. اختر:</p>
+      ${no ? `<div class="notice err" style="margin:6px 0">ما وافق المدير التنفيذي على طلب سابق لنفس المستند${no.note ? `: ${esc(no.note)}` : ""}.</div>` : ""}
+      <label class="f">سبب الطلب أو ملاحظة للمدير (اختياري)<input type="text" id="sealNote" maxlength="200" placeholder="مثال: إفادة مطلوبة لجهة عمل المتدرب"></label>
+      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">${RO() ? "" : `<button class="btn pri" id="sealAsk">📨 اطلب موافقة المدير التنفيذي</button>`}<button class="btn" id="sealNo">🖨 اطبع بدون توقيع وختم</button></div>
+      <p class="muted" style="font-size:12.5px;margin:8px 0 0">«بدون توقيع وختم» تطلع النسخة بخانات فاضية، وتصلح للمراجعة الداخلية أو للتوقيع اليدوي.</p>`}
+    ${sealMine().length ? `<details style="margin-top:12px"><summary class="muted" style="cursor:pointer">طلباتي (${sealMine().length})</summary><div class="list">${sealMine().slice(0, 30).map(r => `<div class="item" style="gap:6px;flex-wrap:wrap"><span class="grow">${esc(r.title)}<br><span class="muted" style="font-size:12px">${esc(fmtIso(r.at))}${r.note ? " · " + esc(r.note) : ""}</span></span><span class="pill ${sealValid(r) ? "p" : r.status === "new" ? "l" : r.status === "rejected" ? "a" : ""}">${sealValid(r) ? "موافق عليه" : r.status === "new" ? "بالانتظار" : r.status === "rejected" ? "مرفوض" : "انتهت صلاحيته"}</span>${sealValid(r) ? `<button class="btn sm gold" data-sealp="${esc(r.id)}">🖨 اطبع</button>` : ""}</div>`).join("")}</div></details>` : ""}</div>`;
+  $("#modal").classList.add("on");
+  $("#sealX").onclick = sealClose;
+  const plain = () => { sealClose(); logAction("طباعة بدون توقيع وختم", title); S._sealPass = true; try { printFrame(title, pages.map(p => ({...p, html: sealStrip(p.html || "")})), land, dept); } finally { S._sealPass = false; } };
+  $("#sealNo").onclick = plain;
+  if ($("#sealUse")) $("#sealUse").onclick = () => sealPrint(ok, title, pages, land, dept);
+  if ($("#sealCancel")) $("#sealCancel").onclick = async e => { try { const b = writeBatch(db); b.delete(ref("sealReqs/" + e.target.dataset.id)); b.delete(ref("sealDocs/" + e.target.dataset.id)); await b.commit(); toast("انلغى الطلب"); } catch (x) { handleWriteErr(x); } };
+  if ($("#sealAsk")) $("#sealAsk").onclick = async e => {
+    const pg = pages.map(p => ({...p, html: sealTok(p.html || "")})), size = JSON.stringify(pg).length;
+    if (size > 850000) return toast("المستند كبير مرة، اطبعه على دفعات أصغر واطلب لكل دفعة");
+    e.target.disabled = true; const id = "sl-" + Date.now().toString(36) + uid(), now = new Date().toISOString(), email = S.authUser.email;
+    const who = S.role === "trainer" ? ((S.trainers || {})[S.me] ? trainerTitle(S.trainers[S.me]) : "مدرب") : ROLES[S.adminRole] || S.adminRole;
+    try { const b = writeBatch(db);
+      b.set(ref("sealReqs/" + id), {key, title: String(title).slice(0, 150), dept: String(dept || "").slice(0, 60), who: String(who).slice(0, 80), byEmail: email, note: ($("#sealNote").value || "").trim().slice(0, 200), pages: pages.length, status: "new", uses: 0, at: now});
+      b.set(ref("sealDocs/" + id), {byEmail: email, pg, land: !!land, dept: String(dept || "")});
+      await b.commit(); logAction("طلب موافقة على التوقيع والختم", title); toast("انرسل الطلب للمدير التنفيذي"); }
+    catch (x) { e.target.disabled = false; handleWriteErr(x); } };
+  $("#modalBox").querySelectorAll("[data-sealp]").forEach(b => b.onclick = async () => { const r = sealMine().find(x => x.id === b.dataset.sealp); b.disabled = true;
+    try { const d = await getDoc(ref("sealDocs/" + r.id)); if (!d.exists()) return toast("ما لقيت نسخة المستند"); const D = d.data(); sealPrint(r, r.title, D.pg, D.land, D.dept, true); } catch (x) { b.disabled = false; handleWriteErr(x); } });
+}
+async function sealPrint(r, title, pages, land, dept, tok){
+  try { await setDoc(ref("sealReqs/" + r.id), {uses: (Number(r.uses) || 0) + 1, lastUse: new Date().toISOString()}, {merge: true}); }
+  catch (x) { return toast("انتهت صلاحية الموافقة أو عدد طبعاتها"); }
+  sealClose(); logAction("طباعة بتوقيع المدير التنفيذي والختم (بموافقة)", title);
+  S._sealPass = true; try { printFrame(title, tok ? pages.map(p => ({...p, html: sealUntok(p.html || "", true)})) : pages, land, dept); } finally { S._sealPass = false; }
+}
+/* المدير التنفيذي: الطلبات */
+function sealTab(el){
+  watchSeal(); if (!S.sealReqs) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
+  const f = S._slF || "new", L = S.sealReqs.filter(r => f === "all" || (f === "ok" ? r.status === "approved" : r.status === f));
+  el.innerHTML = `<div class="card"><h2 style="margin-top:0">✍️ موافقات التوقيع والختم</h2><p class="muted" style="margin:0 0 8px">أي مستند فيه توقيعك أو ختم المعهد ما ينطبع إلا بموافقتك. عاين المستند، وحدد عدد الطبعات، ووافق أو ارفض. الموافقة صالحة 7 أيام لنفس المستند بالضبط، وأي تعديل عليه يحتاج طلب جديد.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${[["new", "بالانتظار"], ["ok", "الموافق عليها"], ["rejected", "المرفوضة"], ["all", "الكل"]].map(([k, v]) => `<button class="btn sm ${f === k ? "pri" : ""}" data-slf="${k}">${v}</button>`).join("")}</div></div>
+  <div class="list">${L.map(r => `<div class="card" style="margin:0 0 8px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><div><b>${esc(r.title)}</b><div class="muted" style="font-size:13px">${esc(r.who || "")} · ${esc(fmtIso(r.at))} · ${r.pages || 1} صفحة${r.note ? ` · «${esc(r.note)}»` : ""}</div></div>
+      <span class="pill ${r.status === "approved" ? "p" : r.status === "rejected" ? "a" : "l"}">${r.status === "approved" ? `موافق · طُبع ${r.uses || 0} من ${r.max || 1}` : r.status === "rejected" ? "مرفوض" : "بالانتظار"}</span></div>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-slv="${esc(r.id)}">👁 معاينة</button>
+      ${r.status === "new" && !RO() ? `<label class="row" style="gap:4px">عدد الطبعات<input type="number" id="slm-${esc(r.id)}" min="1" max="20" value="1" style="width:64px"></label><button class="btn sm pri" data-slok="${esc(r.id)}">✓ موافقة</button><input type="text" id="sln-${esc(r.id)}" maxlength="200" placeholder="سبب الرفض" class="grow"><button class="btn sm danger" data-slno="${esc(r.id)}">رفض</button>` : ""}
+      ${r.status === "approved" && !RO() && sealValid(r) ? `<button class="btn sm danger" data-slrv="${esc(r.id)}">سحب الموافقة</button>` : ""}</div></div>`).join("") || `<div class="card empty">ما فيه طلبات هنا.</div>`}</div>`;
+  el.querySelectorAll("[data-slf]").forEach(b => b.onclick = () => { S._slF = b.dataset.slf; render(); });
+  el.querySelectorAll("[data-slv]").forEach(b => b.onclick = async () => { try { const d = await getDoc(ref("sealDocs/" + b.dataset.slv)); if (!d.exists()) return toast("ما لقيت نسخة المستند"); const D = d.data(), r = S.sealReqs.find(x => x.id === b.dataset.slv);
+      printFrame("معاينة · " + r.title, D.pg.map(p => ({...p, html: sealUntok(p.html || "", true)})), D.land, D.dept); } catch (x) { handleWriteErr(x); } });
+  el.querySelectorAll("[data-slok]").forEach(b => b.onclick = async () => { const id = b.dataset.slok, max = Math.min(20, Math.max(1, Math.round(Number($("#slm-" + id).value) || 1)));
+    b.disabled = true; try { await setDoc(ref("sealReqs/" + id), {status: "approved", max, expAt: Timestamp.fromMillis(Date.now() + 7 * 864e5), decidedAt: new Date().toISOString()}, {merge: true}); logAction("موافقة على التوقيع والختم", (S.sealReqs.find(x => x.id === id) || {}).title || id); toast("تمت الموافقة ووصل التنبيه للموظف"); } catch (x) { b.disabled = false; handleWriteErr(x); } });
+  el.querySelectorAll("[data-slno]").forEach(b => b.onclick = async () => { const id = b.dataset.slno, note = ($("#sln-" + id).value || "").trim(); if (note.length < 3) return toast("اكتب سبب الرفض");
+    try { await setDoc(ref("sealReqs/" + id), {status: "rejected", note: note.slice(0, 200), decidedAt: new Date().toISOString()}, {merge: true}); logAction("رفض التوقيع والختم", (S.sealReqs.find(x => x.id === id) || {}).title || id); } catch (x) { handleWriteErr(x); } });
+  el.querySelectorAll("[data-slrv]").forEach(b => b.onclick = async () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟"; return; }
+    try { await setDoc(ref("sealReqs/" + b.dataset.slrv), {status: "rejected", note: "سُحبت الموافقة", decidedAt: new Date().toISOString()}, {merge: true}); } catch (x) { handleWriteErr(x); } });
 }
 
 /* ---------- 📌 يومي: كل اللي ينتظر الموظف في مكان واحد، وكل سطر يفتح مكانه ---------- */
