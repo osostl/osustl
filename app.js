@@ -928,7 +928,7 @@ function startData(){
   S.loaded = {trainers: false, groups: false};
   S._secOK = S._fcOK = false;
   pubLive();
-  if (S.role === "admin" && MAILONLY()) { S.loaded = {trainers: true, groups: true}; watchStaffLock(); watchTrain(); watchSeal(); S.mail = null; mailSubs(); watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr();
+  if (S.role === "admin" && MAILONLY()) { S.loaded = {trainers: true, groups: true}; watchStaffLock(); watchTrain(); watchSeal(); watchContests(); S.mail = null; mailSubs(); watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr();
     S.subs.push(onSnapshot(collection(db, "trainers"), snap => { S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()}); if (isChatTab() && $("#mmList")) memoPaint(); }, () => {}));
     return; }
   const annDocs = S.role === "admin" ? ["trainers", "students"] : S.role === "trainer" ? ["trainers"] : ["students"];
@@ -936,7 +936,7 @@ function startData(){
   annDocs.forEach(k => S.subs.push(onSnapshot(ref("ann/" + k), snap => { S.ann[k] = (snap.exists() && snap.data().items) || []; renderAnn(); }, () => {})));
   sub(collection(db, "trainers"), snap => {
     S.trainers = {}; snap.docs.forEach(d => S.trainers[d.id] = {id: d.id, ...d.data()});
-    if (S.role === "trainer") { const t = Object.values(S.trainers).find(t => t.uid === S.authUser.uid); S.me = t ? t.id : null; if (S.me) { watchMsgs(); watchTrMsgs(); watchStaffReqs(); watchTrain(); watchSeal(); watchMemos(); watchTickets(); watchCorr(); if (!S.mail && trMe()) mailSubs(); } }
+    if (S.role === "trainer") { const t = Object.values(S.trainers).find(t => t.uid === S.authUser.uid); S.me = t ? t.id : null; if (S.me) { watchMsgs(); watchTrMsgs(); watchStaffReqs(); watchTrain(); watchContests(); watchSeal(); watchContests(); watchMemos(); watchTickets(); watchCorr(); if (!S.mail && trMe()) mailSubs(); } }
     S.loaded.trainers = true; afterData();
   });
   if (S.role === "student") {
@@ -954,7 +954,7 @@ function startData(){
     // emergency lock: a session that signed in before its role's lock time leaves at once
     watchStaffLock(); watchMsgs(); watchTasks(); watchTrMsgs(); watchStaffReqs(); watchDevPend();
     if (!RO()) { S.mail = null; mailSubs(); }
-    watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr(); watchTrain(); watchSeal();
+    watchMemos(); watchTickets(); watchMeetings(); if (S.adminRole === "admission") watchApps(); watchCorr(); watchTrain(); watchSeal(); watchContests();
     if (["admin", "academic"].includes(S.adminRole)) S.subs.push(onSnapshot(collection(db, "attReqs"), snap => { S.attReqs = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
     if (!MAILONLY()) S.subs.push(onSnapshot(collection(db, "wdReqs"), snap => { S.wd = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
     if (!FIN()) S.subs.push(onSnapshot(collection(db, "acReqs"), snap => { S.aReqs = snap.docs.map(d => ({id: d.id, ...d.data()})); afterData(); }, () => {}));
@@ -2271,7 +2271,7 @@ function watchCorr(){
     const was = ready; ready = Object.keys(qs).every(x => seenQ[x]);
     if (was) S.corr.filter(c => !prev.has(c.id) && corrMine(c) && c.kind !== "out").forEach(c => toast(`${CORR_K[c.kind][2]} ${CORR_K[c.kind][0]} رقم ${c.no}: ${c.subject}`, true));
     renderTop();
-    if (S._corrOpen && $("#modal").classList.contains("on") && !busyEditing()) corrModal(); else if (!busyEditing()) afterData();
+    if (S._corrOpen && $("#modal").classList.contains("on") && !busyEditing() && !S._crEd) corrModal(); else if (!busyEditing()) afterData();
   }, e => console.error(e))));
   S.subs.push(() => { S._corrSub = false; S.corr = null; });
 }
@@ -2388,7 +2388,7 @@ function corrModal(){
   const mine = corrMine(c), key = corrKey(), seen = c.seen || {}, reps = c.replies || {}, owner = c.by === S.adminRole || ["admin", "auditor"].includes(S.adminRole);
   const audience = c.kind === "circ" || c.kind === "in" ? (c.to || []).flatMap(r => r === "staff" ? MEET_DEPTS.filter(x => x !== c.by) : MEET_DEPTS.includes(r) || /^t-/.test(r) ? [r] : []) : [];
   $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">${CORR_K[c.kind][2]} ${esc(corrTitle(c))}</h2><div class="row" style="gap:6px"><button class="btn sm gold" id="crPr">🖨️ طباعة</button><button class="btn sm" id="crBack">رجوع</button></div></div>
-    <div class="card" style="background:var(--bg);margin-top:8px"><div><b>الموضوع:</b> ${esc(c.subject)}</div><div class="muted">التاريخ ${esc(c.date)} · من ${esc(MEET_N[c.by] || c.by)}${c.party ? ` · ${c.kind === "in" ? "الجهة المرسلة" : "إلى"}: ${esc(c.party)}` : ""}${c.theirNo ? ` · رقم خطابهم ${esc(c.theirNo)}${c.theirDate ? " بتاريخ " + esc(c.theirDate) : ""}` : ""}</div>
+    <div class="card" style="background:var(--bg);margin-top:8px"><div><b>الموضوع:</b> ${esc(c.subject)}</div><div class="muted">التاريخ ${esc(c.date)}${c.editedAt ? ` <span class="pill" style="font-size:11px">عُدّل</span>` : ""} · من ${esc(MEET_N[c.by] || c.by)}${c.party ? ` · ${c.kind === "in" ? "الجهة المرسلة" : "إلى"}: ${esc(c.party)}` : ""}${c.theirNo ? ` · رقم خطابهم ${esc(c.theirNo)}${c.theirDate ? " بتاريخ " + esc(c.theirDate) : ""}` : ""}</div>
       ${(c.to || []).length ? `<div class="muted">${c.kind === "in" ? "محال إلى" : "إلى"}: ${esc((c.to || []).map(corrToN).join("، "))}${c.action ? " · " + esc(c.action) : ""}</div>` : ""}</div>
     ${c.body ? `<div style="white-space:pre-wrap;line-height:2;margin:10px 0">${linkify(esc(c.body))}</div>` : ""}
     ${(c.files || []).length ? `<div><b>المرفقات:</b> ${c.files.map((f, i) => `<button class="btn sm" data-crf="${i}">📎 ${esc(f.name)}</button>`).join(" ")}</div>` : ""}
@@ -2398,6 +2398,11 @@ function corrModal(){
       ${(c.to || []).some(r => ["trainers", "students"].includes(r)) ? `<div class="muted" style="margin-top:6px">${(c.to || []).includes("trainers") ? `المدربين اللي اطّلعوا: ${Object.keys(seen).filter(k => /^t-/.test(k)).length} من ${Object.keys(S.trainers || {}).length || "—"}` : ""}${(c.to || []).includes("students") ? ` · المتدربين: ${Object.keys(seen).filter(k => /^st-/.test(k)).length}` : ""}</div>` : ""}
       ${Object.keys(reps).length ? `<div style="margin-top:8px">${Object.entries(reps).map(([k, v]) => `<div class="item" style="padding:6px 10px"><b>${esc(MEET_N[k] || k)}:</b> <span style="white-space:pre-wrap">${esc(v)}</span></div>`).join("")}</div>` : ""}
       ${c.kind !== "out" && ["admin", "academic", "hr"].includes(S.adminRole) && (S.site || {}).pushUrl ? `<div class="row" style="margin-top:8px"><button class="btn sm" id="crRemind">⏰ تذكير اللي ما اطّلعوا</button><span class="muted" style="font-size:12px">إشعار جديد لكل من ما ضغط «اطّلعت» (مرة بالساعة)</span></div>` : ""}</div>` : ""}
+    ${(c.by === S.adminRole || S.adminRole === "admin") && S.adminRole !== "auditor" ? `<div id="crEdBox" style="margin-top:10px">${S._crEd === c.id ? `<div class="card" style="padding:10px;border-right:4px solid var(--gold)"><b>✏️ تعديل ${esc(CORR_K[c.kind][0])}</b>
+        <label class="f" style="margin-top:6px">الموضوع<input type="text" id="crEdS" maxlength="200" value="${esc(c.subject)}"></label>
+        <label class="f" style="margin-top:6px">النص<textarea id="crEdB" rows="12" maxlength="20000">${esc(c.body || "")}</textarea></label>
+        <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm pri" id="crEdSave">حفظ التعديل</button><button class="btn sm" id="crEdC">إلغاء</button></div>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">الرقم والتاريخ يبقون نفسهم، ويطلع للقرّاء إنه «عُدّل»، ويتسجل التعديل في السجل.</p></div>` : `<button class="btn sm" id="crEd">✏️ تعديل الموضوع أو النص</button>${c.editedAt ? ` <span class="muted" style="font-size:12px">آخر تعديل ${esc(String(c.editedAt).slice(0, 16).replace("T", " "))}</span>` : ""}`}</div>` : ""}
     ${S.adminRole === "admin" ? `<div class="row" style="margin-top:10px"><button class="btn sm danger" id="crDel">حذف</button><span class="muted" style="font-size:12px">الحذف ما يرجّع الرقم للتسلسل</span></div>` : ""}`;
   $("#modal").classList.add("on");
   $("#crBack").onclick = () => { if (S._corrList) { S._corrOpen = null; corrModal(); } else { S._corrOpen = null; closeModal(); } };
@@ -2415,6 +2420,13 @@ function corrModal(){
   if ($("#crSeen")) $("#crSeen").onclick = async e => { e.target.disabled = true; const rp = $("#crRep") ? $("#crRep").value.trim().slice(0, 1500) : "";
     try { await corrMark(rp, !!rp); toast("✓ انسجل اطّلاعك"); renderTop(); corrModal(); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
   if ($("#crRepS")) $("#crRepS").onclick = async () => { const v = $("#crRep").value.trim().slice(0, 1500); try { await corrMark(v, true); toast("انحفظت الإفادة"); } catch (x) { handleWriteErr(x); } };
+  if ($("#crEd")) $("#crEd").onclick = () => { S._crEd = c.id; corrModal(); };
+  if ($("#crEdC")) $("#crEdC").onclick = () => { S._crEd = null; corrModal(); };
+  if ($("#crEdSave")) $("#crEdSave").onclick = async e => { const sub = $("#crEdS").value.trim(), body = $("#crEdB").value.trim(); if (!sub) return toast("اكتب الموضوع");
+    e.target.disabled = true; const now = new Date().toISOString();
+    try { await setDoc(ref("corr/" + c.id), {subject: sub.slice(0, 200), body: body.slice(0, 20000), editedAt: now, editedBy: S.adminRole}, {merge: true});
+      c.subject = sub; c.body = body; c.editedAt = now; S._crEd = null; logAction(`تعديل ${CORR_K[c.kind][0]}`, `${c.no}/${c.year} · ${sub}`); toast("انحفظ التعديل"); corrModal(); }
+    catch (x) { e.target.disabled = false; handleWriteErr(x); } };
   if ($("#crDel")) $("#crDel").onclick = async e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "متأكد؟"; return; }
     try { await deleteDoc(ref("corr/" + c.id)); logAction(`حذف ${CORR_K[c.kind][0]}`, `${c.no}/${c.year} · ${c.subject}`); S._corrOpen = null; closeModal(); } catch (x) { handleWriteErr(x); } };
 }
@@ -4095,6 +4107,7 @@ function renderTrainer(app){
   if (!t) { app.innerHTML = `<div class="notice err">هذا الحساب غير مربوط بمدرب. تواصل مع الشؤون الأكاديمية.</div>`; return; }
   if (!S.tGroup && S.trmOpen) return trainerMsgs(app);
   if (!S.tGroup && S.sreqOpen) { app.innerHTML = `<div id="srBox"></div>`; return staffReqsView($("#srBox"), true); }
+  if (!S.tGroup && S.ctOpenT) { app.innerHTML = `<div class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;align-items:center"><b>🏆 المسابقات</b><button class="btn sm" id="ctTBack">→ رجوع</button></div></div><div id="ctTBox"></div>`; $("#ctTBack").onclick = () => { S.ctOpenT = false; S._ctO = null; S._ctJ = null; S._ctTesting = false; clearInterval(S._ctTick); render(); }; return contestTab($("#ctTBox")); }
   if (!S.tGroup && S.trOpenT) { app.innerHTML = `<div class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;align-items:center"><b>🎓 مساري التدريبي</b><button class="btn sm" id="ttBack">→ رجوع</button></div></div><div id="ttBox"></div>`; $("#ttBack").onclick = () => { S.trOpenT = false; S._trO = null; S._trTesting = false; clearInterval(S._trTick); render(); }; return trainTab($("#ttBox")); }
   if (!S.tGroup && S.trChat) {
     app.innerHTML = `<div class="card" style="padding:10px 14px"><div class="row" style="justify-content:space-between;align-items:center"><b>💬 المراسلات</b><button class="btn sm" id="tcBack">→ رجوع</button></div></div><div id="tcBox"></div>`;
@@ -4112,7 +4125,7 @@ function renderTrainer(app){
     const rows = []; gs.forEach(g => (g.sessions || []).forEach(s => rows.push({course: g.course + (s.g ? ` (${s.g === "f" ? "طالبات" : "طلاب"})` : ""), trainer: trainerTitle(t), s})));
     app.innerHTML = `
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><h2 style="margin:0">أهلاً ${esc(trainerTitle(t))}</h2><p class="muted" style="margin:4px 0 0">اختر المقرر للتحضير أو رصد الدرجات.</p></div>
-      <div class="row" style="gap:6px"><button class="btn" id="ttOpen">🎓 التدريب${trainBadge()}</button><button class="btn ${trmUnread().length ? "gold" : ""}" id="trmOpen">💬 مراسلة الشؤون الأكاديمية${trmBadge()}</button><button class="btn ${memoUnread().length ? "gold" : ""}" id="tcOpen">💬 المراسلات${memoBadge()}</button>${trMe() ? `<button class="btn ${trMe() && S.mail && mailUnread().length ? "gold" : ""}" id="tmOpen">📧 بريدي${S.mail ? mailBadge() : ""}</button>` : ""}<button class="btn" id="srOpen">📝 إجازة / عذر طبي${srBadge()}</button></div></div></div>
+      <div class="row" style="gap:6px"><button class="btn" id="ttOpen">🎓 التدريب${trainBadge()}</button><button class="btn ${ctBadge() ? "gold" : ""}" id="ctOpenB">🏆 المسابقات${ctBadge()}</button><button class="btn ${trmUnread().length ? "gold" : ""}" id="trmOpen">💬 مراسلة الشؤون الأكاديمية${trmBadge()}</button><button class="btn ${memoUnread().length ? "gold" : ""}" id="tcOpen">💬 المراسلات${memoBadge()}</button>${trMe() ? `<button class="btn ${trMe() && S.mail && mailUnread().length ? "gold" : ""}" id="tmOpen">📧 بريدي${S.mail ? mailBadge() : ""}</button>` : ""}<button class="btn" id="srOpen">📝 إجازة / عذر طبي${srBadge()}</button></div></div></div>
     ${gs.length ? `<div class="ggrid">${gs.map(g => `
       <button class="groupcard" data-g="${esc(g.id)}">
         <span style="font-weight:700;color:var(--green)">${esc(g.course)}</span>
@@ -4124,6 +4137,7 @@ function renderTrainer(app){
     app.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { S.tGroup = b.dataset.g; S.tDate = today(); S.tTab = "roll"; startAtt(); render(); });
     $("#trmOpen").onclick = () => { S.trmOpen = true; render(); window.scrollTo(0, 0); };
     $("#ttOpen").onclick = () => { S.trOpenT = true; render(); window.scrollTo(0, 0); };
+    $("#ctOpenB").onclick = () => { S.ctOpenT = true; render(); window.scrollTo(0, 0); };
     $("#srOpen").onclick = () => { S.sreqOpen = true; render(); window.scrollTo(0, 0); };
     if ($("#tmOpen")) $("#tmOpen").onclick = () => { S.trMail = true; render(); window.scrollTo(0, 0); };
     $("#tcOpen").onclick = () => { S.trChat = true; render(); window.scrollTo(0, 0); };
@@ -4736,16 +4750,16 @@ function renderVerify(app){
     if (!snap.exists() || snap.data().revoked) { app.innerHTML = `<div class="card" style="max-width:560px;width:100%;justify-self:center;text-align:center"><h2 style="color:var(--abs)">الشهادة غير موجودة</h2><p>رمز التحقق <b dir="ltr">${esc(S.verify)}</b> غير صحيح، أو الشهادة ملغاة.</p></div>`; return done(); }
     const c = snap.data();
     app.innerHTML = `<div class="card" style="max-width:560px;width:100%;justify-self:center;text-align:center">
-      <img src="logo-mark.png" alt="" style="width:90px"><h2 style="color:var(--ok)">✓ ${c.kind === "staffTrack" ? "شهادة إتمام مسار مهني صحيحة" : c.kind === "staff" ? "شهادة إتمام دورة تدريب داخلي صحيحة" : "شهادة حضور صحيحة"}</h2>
+      <img src="logo-mark.png" alt="" style="width:90px"><h2 style="color:var(--ok)">✓ ${c.kind === "contest" ? "شهادة تميز صحيحة" : c.kind === "staffTrack" ? "شهادة إتمام مسار مهني صحيحة" : c.kind === "staff" ? "شهادة إتمام دورة تدريب داخلي صحيحة" : "شهادة حضور صحيحة"}</h2>
       <div class="list" style="text-align:right">
         <div class="item"><span class="grow">الاسم</span><b>${esc(c.name)}</b></div>
         ${c.num ? `<div class="item"><span class="grow">الرقم التدريبي</span><b>${esc(c.num)}</b></div>` : ""}
-        ${c.dept && String(c.kind).startsWith("staff") ? `<div class="item"><span class="grow">الجهة</span><b>${esc(c.dept)}</b></div>` : ""}<div class="item"><span class="grow">${c.kind === "course" || String(c.kind).startsWith("staff") ? "الدورة" : "المقرر"}</span><b>${esc(c.course)}</b></div>${c.kind === "staff" && c.score != null ? `<div class="item"><span class="grow">نتيجة التقييم</span><b>${esc(c.score)}%${c.step ? " · الدورة " + esc(c.step) + " من المسار" : ""}</b></div>` : ""}
+        ${c.dept && (String(c.kind).startsWith("staff") || c.kind === "contest") ? `<div class="item"><span class="grow">الجهة</span><b>${esc(c.dept)}</b></div>` : ""}<div class="item"><span class="grow">${c.kind === "contest" ? "المسابقة" : c.kind === "course" || String(c.kind).startsWith("staff") ? "الدورة" : "المقرر"}</span><b>${esc(c.course)}</b></div>${c.kind === "contest" ? `<div class="item"><span class="grow">المركز</span><b>${esc(c.rank)} · ${esc(c.score)}%</b></div>` : ""}${c.kind === "staff" && c.score != null ? `<div class="item"><span class="grow">نتيجة التقييم</span><b>${esc(c.score)}%${c.step ? " · الدورة " + esc(c.step) + " من المسار" : ""}</b></div>` : ""}
         ${c.kind === "course" ? `${c.hours ? `<div class="item"><span class="grow">عدد الساعات</span><b>${esc(c.hours)}</b></div>` : ""}${c.from ? `<div class="item"><span class="grow">الفترة</span><b>${esc(c.from)}${c.to && c.to !== c.from ? " ← " + esc(c.to) : ""}</b></div>` : ""}` : `<div class="item"><span class="grow">نسبة الحضور</span><b>${c.attPct}%</b></div>`}
         <div class="item"><span class="grow">تاريخ الإصدار</span><b>${esc(bothDates(c.date))}</b></div>
         <div class="item"><span class="grow">رمز التحقق</span><b dir="ltr">${esc(c.code)}</b></div>
       </div><p class="muted">صادرة من ${INST_AR}</p>
-      ${String(c.kind).startsWith("staff") ? `<p class="muted">اعتمدتها الموارد البشرية في المعهد.</p>` : `<button class="btn gold" id="vPrint">عرض الشهادة وطباعتها</button>`}</div>`;
+      ${c.kind === "contest" ? `<p class="muted">مسابقة داخلية في المعهد.</p>` : String(c.kind).startsWith("staff") ? `<p class="muted">اعتمدتها الموارد البشرية في المعهد.</p>` : `<button class="btn gold" id="vPrint">عرض الشهادة وطباعتها</button>`}</div>`;
     S._vCert = c;
     done(); bindV();
   }).catch(() => { app.innerHTML = `<div class="notice err">تعذّر التحقق، حاول مرة ثانية.</div>`; });
@@ -4828,11 +4842,11 @@ document.addEventListener("click", e => {
 const ACAD_KEYS = ["adm", "groups", "students", "trainers", "grades", "exams", "follow", "excuses", "absrec", "grads", "areqs", "wd", "evals"];   // أدوات الشؤون الأكاديمية في حساب الإدارة العامة
 function renderAdmin(app){
   if (RO()) {
-    const tabsRO = [["tasks", "المهام" + taskBadge()], ["corr", "الصادر والوارد"], ["meet", "الاجتماعات" + meetBadge()], ["memos", "المراسلات" + memoBadge()], ["dradm", "🏢⚖️ الإدارية والقانونية"], ["weekly", "التقرير الأسبوعي"], ["dash", "لوحة اليوم"], ["kpi", "المؤشرات"], ["follow", "المتابعة"], ["wd", "الانسحاب والتأجيل"], ["find", "🔎 بحث"], ["guide", "📘 أدلة الأقسام"], ["train", "🎓 تدريب الموظفين"], ["trapp", "🎓 اعتمادات التدريب"], ["seal", "✍️ موافقات الختم"], ["report", "التقارير"], ["finance", "المالية"], ["hr", "الموارد البشرية"], ["trmsgs", "رسائل المدربين"], ["sreq", "طلبات الإجازة"], ["logs", "سجل الإدارات"], ["archive", "الأرشيف"]];
+    const tabsRO = [["tasks", "المهام" + taskBadge()], ["corr", "الصادر والوارد"], ["meet", "الاجتماعات" + meetBadge()], ["memos", "المراسلات" + memoBadge()], ["dradm", "🏢⚖️ الإدارية والقانونية"], ["weekly", "التقرير الأسبوعي"], ["dash", "لوحة اليوم"], ["kpi", "المؤشرات"], ["follow", "المتابعة"], ["wd", "الانسحاب والتأجيل"], ["find", "🔎 بحث"], ["guide", "📘 أدلة الأقسام"], ["train", "🎓 تدريب الموظفين"], ["trapp", "🎓 اعتمادات التدريب"], ["seal", "✍️ موافقات الختم"], ["contest", "🏆 المسابقات"], ["report", "التقارير"], ["finance", "المالية"], ["hr", "الموارد البشرية"], ["trmsgs", "رسائل المدربين"], ["sreq", "طلبات الإجازة"], ["logs", "سجل الإدارات"], ["archive", "الأرشيف"]];
     if (!tabsRO.some(([k]) => k === S.aTab)) S.aTab = "tasks";
     app.innerHTML = `<div class="notice">بوابة الجهة الرقابية: تطّلع على كل أعمال المعهد وتصدّرها، وترسل مهام للإدارات وتستلم تقاريرها. التعديل على البيانات يبقى عند الإدارات.</div>${tabMenu(tabsRO, S.aTab, "at")}<div id="ab"></div>`;
     app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
-    ({wd: wdTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, dradm: drOverTab, corr: corrTab, tasks: tasksTab, meet: meetingsTab, memos: memosTab, weekly: weeklyTab, dash: adminDash, kpi: adminKpi, follow: adminFollow, report: adminReport, finance: adminFinance, hr: hrTab, trmsgs: adminTrMsgs, sreq: staffReqsView, logs: adminLogs, archive: adminArchive})[S.aTab]($("#ab"));
+    ({wd: wdTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, contest: contestTab, dradm: drOverTab, corr: corrTab, tasks: tasksTab, meet: meetingsTab, memos: memosTab, weekly: weeklyTab, dash: adminDash, kpi: adminKpi, follow: adminFollow, report: adminReport, finance: adminFinance, hr: hrTab, trmsgs: adminTrMsgs, sreq: staffReqsView, logs: adminLogs, archive: adminArchive})[S.aTab]($("#ab"));
     if (["finance", "hr", "logs"].includes(S.aTab)) ownerReadOnly($("#ab"));
     if (RO()) app.querySelectorAll("#ab [data-issue], #issueAll, #cIssue, [data-rc], [data-twa], [data-wabs], [data-warn]").forEach(x => x.remove());
     return;
@@ -4841,15 +4855,15 @@ function renderAdmin(app){
     app.innerHTML = `<div id="wdFin"></div><div id="drFin"></div><div id="ab"></div>`; adminFinance($("#ab")); drFinCard($("#drFin")); wdFinCard($("#wdFin")); return;
   }
   if (MAILONLY()) {
-    const mt = [["today", "📌 يومي"], ...(S.adminRole === "business" ? MK_TABS() : []), ...(S.adminRole === "admission" ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ...(S.adminRole === "hr" ? [["hr", "الموارد البشرية"]] : []), ...(S.adminRole === "tech" ? [["tickets", "البلاغات التقنية" + tkBadge()], ["lab", "🧪 المختبر"]] : []), ...((DR_DEPT_K[S.adminRole] || []).map(k => ["dr_" + k, DR_TAB_N[k] + drBadge(S.adminRole, k)])), ["memos", "المراسلات" + memoBadge()], ["meet", "الاجتماعات" + meetBadge()], ["corr", "الصادر والوارد" + corrBadge()], ["mail", "البريد" + mailBadge()], ["tasks", "المهام" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()], ...(FIND_APP() ? [["find", "🔎 بحث"]] : []), ["replies", "💬 الردود الجاهزة"], ["guide", "📘 دليل القسم"], ["train", "🎓 التدريب" + trainBadge()], ...(S.adminRole === "hr" ? [["trapp", "🎓 اعتماد التدريب" + trAppBadge()]] : [])];
+    const mt = [["today", "📌 يومي"], ...(S.adminRole === "business" ? MK_TABS() : []), ...(S.adminRole === "admission" ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ...(S.adminRole === "hr" ? [["hr", "الموارد البشرية"]] : []), ...(S.adminRole === "tech" ? [["tickets", "البلاغات التقنية" + tkBadge()], ["lab", "🧪 المختبر"]] : []), ...((DR_DEPT_K[S.adminRole] || []).map(k => ["dr_" + k, DR_TAB_N[k] + drBadge(S.adminRole, k)])), ["memos", "المراسلات" + memoBadge()], ["meet", "الاجتماعات" + meetBadge()], ["corr", "الصادر والوارد" + corrBadge()], ["mail", "البريد" + mailBadge()], ["tasks", "المهام" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()], ...(FIND_APP() ? [["find", "🔎 بحث"]] : []), ["replies", "💬 الردود الجاهزة"], ["guide", "📘 دليل القسم"], ["train", "🎓 التدريب" + trainBadge()], ...(S.adminRole === "hr" ? [["trapp", "🎓 اعتماد التدريب" + trAppBadge()]] : []), ["contest", "🏆 المسابقات" + ctBadge()]];
     if (!mt.some(([k]) => k === S.aTab)) S.aTab = mt[0][0];
     app.innerHTML = `${tabMenu(mt, S.aTab, "at")}<div id="ab"></div>`;
     app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at; render(); });
     if (S.aTab.startsWith("dr_")) { S.drSec = S.aTab.slice(3); drDeptTab($("#ab"), S.adminRole); return; }
     if (S.aTab.startsWith("mk_")) return ({mk_cal: cmdCalV, mk_crm: cmdCrmV, mk_ads: cmdAdsV, mk_par: mkPartnersV})[S.aTab]($("#ab"));
-    ({today: todayTab, replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, lab: el => { labCard(el); if (!el.querySelector("#labCard")) el.innerHTML = `<div class="card muted">المختبر غير متاح لحسابك.</div>`; }, corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
+    ({today: todayTab, replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, contest: contestTab, lab: el => { labCard(el); if (!el.querySelector("#labCard")) el.innerHTML = `<div class="card muted">المختبر غير متاح لحسابك.</div>`; }, corr: corrTab, adm: admTab, hr: hrTab, tickets: techTicketsTab, meet: meetingsTab, memos: memosTab, mail: mailTab, tasks: tasksTab, sreq: staffReqsView})[S.aTab]($("#ab")); return;
   }
-  const tabs = [...(S.adminRole === "academic" ? [["today","📌 يومي"]] : []),["dash","لوحة اليوم"],...(S.adminRole === "admin" ? [["cmd","🧭 مركز القيادة"]] : []),["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب" + (S.adminRole === "admin" && (S.attReqs || []).some(r => r.status === "new") ? ` (${S.attReqs.filter(r => r.status === "new").length})` : "")], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],...(["admin", "academic"].includes(S.adminRole) ? [["wd","الانسحاب والتأجيل" + wdBadge()]] : []),["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","المهام" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["find","🔎 بحث"],["replies","💬 الردود الجاهزة"],["guide","📘 أدلة الأقسام"],["train","🎓 تدريب الموظفين" + trainBadge()],...(S.adminRole === "admin" ? [["trapp","🎓 اعتماد التدريب" + trAppBadge()]] : []),...(S.adminRole === "admin" ? [["seal","✍️ موافقات الختم" + sealBadge()]] : []),["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل" + ((S.devPend || []).length ? ` (📱${S.devPend.length})` : "")]] : [])];
+  const tabs = [...(S.adminRole === "academic" ? [["today","📌 يومي"]] : []),["dash","لوحة اليوم"],...(S.adminRole === "admin" ? [["cmd","🧭 مركز القيادة"]] : []),["corr","الصادر والوارد" + corrBadge()],...(["admin", "academic"].includes(S.adminRole) ? [["adm","القبول والتسجيل" + appBadge()]] : []),["kpi","المؤشرات"],["groups","المقررات والطلاب"],["students","الطلاب"],["msgs","الرسائل الجماعية"],["trainers","المدربين والرموز"],["grades","الدرجات"],["exams","الاختبارات"],["camp","المعسكر"],["follow","المتابعة"],["excuses","الأعذار"],...(["admin", "academic"].includes(S.adminRole) ? [["absrec","سجلات الغياب" + (S.adminRole === "admin" && (S.attReqs || []).some(r => r.status === "new") ? ` (${S.attReqs.filter(r => r.status === "new").length})` : "")], ["grads","الخريجين"]] : []),["areqs","طلبات الطلاب" + ((S.aReqs || []).some(r => r.status === "new") ? ` (${S.aReqs.filter(r => r.status === "new").length})` : "")],...(["admin", "academic"].includes(S.adminRole) ? [["wd","الانسحاب والتأجيل" + wdBadge()]] : []),["evals","التقييمات"],["report","التقارير"],["courses","الدورات والشهادات"],["sign","طلبات التوقيع"],["tasks","المهام" + taskBadge()],["trmsgs","رسائل المدربين" + trmBadge()],["sreq","طلبات الإجازة" + srBadge()],["find","🔎 بحث"],["replies","💬 الردود الجاهزة"],["guide","📘 أدلة الأقسام"],["train","🎓 تدريب الموظفين" + trainBadge()],...(S.adminRole === "admin" ? [["trapp","🎓 اعتماد التدريب" + trAppBadge()]] : []),...(S.adminRole === "admin" ? [["seal","✍️ موافقات الختم" + sealBadge()]] : []),["contest","🏆 المسابقات" + ctBadge()],["memos","المراسلات" + memoBadge()],["meet","الاجتماعات" + meetBadge()],...(S.adminRole === "admin" ? [["tickets","البلاغات التقنية" + tkBadge()]] : []),...(S.adminRole === "admin" ? [["biz","أعمالي"]] : []),["mail","البريد" + mailBadge()],...(MEET() ? [["live","المحاضرات والتسجيلات"]] : []),["system","النظام"],...(S.adminRole === "admin" ? [["hr","الموارد البشرية"],["dradm","الإدارية والقانونية" + ((c => c ? ` (${c})` : "")(((S.dr["dept:admaff"] || {}).L || []).filter(r => r.kind === "purchase" && r.status === "exec").length))]] : []),...(SEES_FIN() ? [["finance","المالية" + ((S.fReqs || []).some(r => r.status === "fin_signed") ? ` (${(S.fReqs || []).filter(r => r.status === "fin_signed").length})` : "")]] : []),["archive","الأرشيف"],...(S.adminRole === "admin" ? [["weekly","التقرير الأسبوعي"],["logs","السجل" + ((S.devPend || []).length ? ` (📱${S.devPend.length})` : "")]] : [])];
   if (!tabs.some(([k]) => k === S.aTab)) S.aTab = "dash";
   const waiting = Object.values(S.grades).filter(x => x.status === "submitted").length;
   const lab = Object.fromEntries(tabs.map(([k, v]) => [k, `${v}${k === "grades" && waiting ? ` (${waiting})` : ""}${k === "follow" && S.allAtt && ["academic", "admin"].includes(S.adminRole) ? (n => n ? ` (${n})` : "")(absAlerts().alerts.filter(alertWaiting).length) : ""}${k === "excuses" && (S.excuses || []).filter(x => x.status === "pending").length ? ` (${S.excuses.filter(x => x.status === "pending").length})` : ""}`]));
@@ -4867,7 +4881,7 @@ function renderAdmin(app){
   app.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { S.aTab = b.dataset.at === "acad" ? (acadKeys.includes(S._acadLast) ? S._acadLast : acadKeys[0]) : b.dataset.at; render(); });
   if ($("#nagAbs")) $("#nagAbs").onclick = () => { S.aTab = "follow"; render(); };
   if ($("#nagBk")) $("#nagBk").onclick = async e => { e.target.disabled = true; try { await backupAll(); toast("نزلت النسخة الاحتياطية"); render(); } catch (x) { console.error(x); toast("تعذّر أخذ النسخة"); e.target.disabled = false; } };
-  ({today: todayTab, replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, cmd: cmdTab, dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, biz: bizTab, areqs: adminAcReqs, wd: wdTab, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
+  ({today: todayTab, replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, contest: contestTab, cmd: cmdTab, dradm: drOverTab, corr: corrTab, adm: admTab, meet: meetingsTab, tickets: techTicketsTab, dash: adminDash, kpi: adminKpi, groups: adminGroups, students: adminStudents, msgs: adminMessages, trainers: adminTrainers, grades: adminGrades, exams: adminExams, camp: campTab, hr: hrTab, follow: adminFollow, excuses: adminExcuses, absrec: adminAbsRecords, grads: gradsTab, biz: bizTab, areqs: adminAcReqs, wd: wdTab, evals: adminEvals, report: adminReport, courses: adminCourses, sign: signRequests, tasks: tasksTab, weekly: weeklyTab, trmsgs: adminTrMsgs, sreq: staffReqsView, memos: memosTab, mail: mailTab, live: liveTab, system: el => { adminSystem(el); labCard(el); readMeterCard(el); attArchiveCard(el); }, archive: adminArchive, finance: adminFinance, logs: adminLogs})[S.aTab]($("#ab"));
 }
 
 function adminDash(el){
@@ -9100,7 +9114,7 @@ async function setDisabled(coll, id, on, name){
 /* ---------- backup ---------- */
 const ALL_COLLS = ["studentDocs", "grads", "public", "ann", "trainers", "groups", "students", "secrets", "studentSecrets", "att", "grades", "results", "joins", "excuses", "warnings", "evals", "certs", "idcards", "archives", "logs", "surveys", "fin", "finAccounts", "payments", "salaryPays", "expenses", "commPays", "finClear", "receipts", "courses", "finReqs", "sigs", "signReqs", "signFiles", "waivers", "acReqs", "memos", "live",
   "exams", "examQs", "examKeys", "examSubs", "msgs", "msgReads", "tasks", "taskFiles", "weekly", "trMsgs", "staffReqs", "staffReqFiles", "camp", "campLab", "labCfg", "studentDocs",
-  "hrStaff", "hrAtt", "hrLeaves", "hrNotices", "hrCfg", "hrPayroll", "coffeePub", "coffeeReqs", "tickets", "meetings", "guides", "mailBook", "wdReqs", "wdBank", "wdFiles", "attReqs", "mk", "mkPub", "replies", "stuNotes", "deptGuides", "staffTrain", "staffTrainKey", "staffTrainSub", "sealReqs", "sealDocs"];
+  "hrStaff", "hrAtt", "hrLeaves", "hrNotices", "hrCfg", "hrPayroll", "coffeePub", "coffeeReqs", "tickets", "meetings", "guides", "mailBook", "wdReqs", "wdBank", "wdFiles", "attReqs", "mk", "mkPub", "replies", "stuNotes", "deptGuides", "staffTrain", "staffTrainKey", "staffTrainSub", "sealReqs", "sealDocs", "contests", "contestKey", "contestSub", "contestFiles", "contestGrade"];
 // kept in the backup for the record, but brought back only by the people who wrote them (their own security rules)
 const NO_RESTORE = ["tickets", "logs", "weekly", "msgReads", "tasks", "taskFiles", "trMsgs", "staffReqs", "staffReqFiles", "examSubs", "coffeeReqs"];
 const APPEND_ONLY = ["payments", "expenses", "commPays"];   // money records are never deleted or rewritten: a restore only brings back missing ones
@@ -9662,12 +9676,12 @@ const paysOf = num => (S.pays || []).filter(p => p.num === num);
 function adminFinance(el){ ensureFin();
   let t = S.finTab || "sum";
   const nW = fReqWaiting();
-  const tabs = [["sum", "الملخص"], ["find", "🔎 بحث"], ["replies", "💬 الردود الجاهزة"], ["guide", "📘 دليل القسم"], ["train", "🎓 التدريب" + trainBadge()], ...(FIN() ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ["req", "طلبات الطلاب" + (nW ? ` (${nW})` : "")], ["acc", "حسابات الطلاب"], ["pay", "الدفعات"], ["rcpt", "الإيصالات"], ["late", "المتأخرين"], ...(RO() ? [] : [["remind", "تذكير الأقساط"]]), ["exp", "المصروفات"], ["sal", "رواتب المدربين"], ["part", "الشركاء والعمولات"], ["rep", "التقرير الشهري"], ["hrpay", "رواتب الموظفين"], ...(FIN() ? [["corr", "الصادر والوارد" + corrBadge()], ["meet", "الاجتماعات" + meetBadge()], ["tasks", "المهام" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()], ["sign", "طلبات التوقيع"], ["memo", "المراسلات" + memoBadge()], ["mail", "البريد" + mailBadge()]] : []), ...(RO() ? [] : [["set", "الإعدادات"]])];
+  const tabs = [["sum", "الملخص"], ["find", "🔎 بحث"], ["replies", "💬 الردود الجاهزة"], ["guide", "📘 دليل القسم"], ["train", "🎓 التدريب" + trainBadge()], ["contest", "🏆 المسابقات" + ctBadge()], ...(FIN() ? [["adm", "القبول والتسجيل" + appBadge()]] : []), ["req", "طلبات الطلاب" + (nW ? ` (${nW})` : "")], ["acc", "حسابات الطلاب"], ["pay", "الدفعات"], ["rcpt", "الإيصالات"], ["late", "المتأخرين"], ...(RO() ? [] : [["remind", "تذكير الأقساط"]]), ["exp", "المصروفات"], ["sal", "رواتب المدربين"], ["part", "الشركاء والعمولات"], ["rep", "التقرير الشهري"], ["hrpay", "رواتب الموظفين"], ...(FIN() ? [["corr", "الصادر والوارد" + corrBadge()], ["meet", "الاجتماعات" + meetBadge()], ["tasks", "المهام" + taskBadge()], ["sreq", "طلبات الإجازة" + srBadge()], ["sign", "طلبات التوقيع"], ["memo", "المراسلات" + memoBadge()], ["mail", "البريد" + mailBadge()]] : []), ...(RO() ? [] : [["set", "الإعدادات"]])];
   if (RO()) { const keep = ["sum", "acc", "pay", "rcpt", "late", "exp", "sal", "part", "rep", "hrpay"]; for (let i = tabs.length - 1; i >= 0; i--) if (!keep.includes(tabs[i][0])) tabs.splice(i, 1); if (!keep.includes(S.finTab || "sum")) S.finTab = "sum"; t = S.finTab || "sum"; }
   el.innerHTML = `${tabMenu(tabs, t, "ft", "أقسام المالية")}<div id="fb"></div>`;
   el.querySelectorAll("[data-ft]").forEach(b => b.onclick = () => { S.finTab = b.dataset.ft; render(); });
   if (!S.finSet) { $("#fb").innerHTML = `<div class="card"><p class="muted" style="margin:0">جاري التحميل…</p></div>`; return; }
-  ({replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, corr: corrTab, adm: admTab, sum: finSummary, req: finReqTab, acc: finAccounts, pay: finPayments, rcpt: finReceipts, late: finLate, remind: finRemindTab, exp: finExpenses, sal: finSalaries, part: finPartners, rep: finReport, sign: signRequests, memo: memosTab, meet: meetingsTab, mail: mailTab, set: finSettings, tasks: tasksTab, hrpay: finHrPay, sreq: staffReqsView})[S.finTab || "sum"]($("#fb"));
+  ({replies: repliesTab, find: findTab, guide: guideTab, train: trainTab, trapp: trApproveTab, seal: sealTab, contest: contestTab, corr: corrTab, adm: admTab, sum: finSummary, req: finReqTab, acc: finAccounts, pay: finPayments, rcpt: finReceipts, late: finLate, remind: finRemindTab, exp: finExpenses, sal: finSalaries, part: finPartners, rep: finReport, sign: signRequests, memo: memosTab, meet: meetingsTab, mail: mailTab, set: finSettings, tasks: tasksTab, hrpay: finHrPay, sreq: staffReqsView})[S.finTab || "sum"]($("#fb"));
 }
 /* ---------- installment reminders: finance switches them on and off. Every morning at 9 the service sends the portal
    notification and the e-mail, and prepares today's WhatsApp list. WhatsApp goes either by hand from here (one chat every N seconds,
@@ -12404,7 +12418,7 @@ const trBoardHTML = (limit) => { const B = trBoard().slice(0, limit || 50); retu
 
 /* الموظف أو المدرب: مساره */
 function trainTab(el){
-  watchTrain(); watchSeal(); if (!S.train || !S.trSubs) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
+  watchTrain(); watchSeal(); watchContests(); if (!S.train || !S.trSubs) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
   if (S.adminRole === "admin") return trAdminTab(el);
   if (RO()) { el.innerHTML = trBoardHTML(); return; }
   const k = trMeK(), P = trPerson();
@@ -12522,7 +12536,7 @@ async function trTrackCertPrint(P, last, of){
 
 /* الموارد البشرية: مراجعة الاختبارات واعتمادها */
 function trApproveTab(el){
-  watchTrain(); watchSeal(); if (!S.train || !S.trSubs) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
+  watchTrain(); watchSeal(); watchContests(); if (!S.train || !S.trSubs) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
   const f = S._taF || "pending", C = Object.fromEntries(S.train.map(c => [c.id, c]));
   const L = Object.values(S.trSubs).filter(x => C[x.cid] && (f === "all" ? true : f === "stuck" ? x.status === "testing" && tsMs0(x.startAt) + (Number(C[x.cid].lim) || 10) * 60e3 < Date.now() : x.status === f)).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
   const need = L.filter(x => x.status === "pending").map(x => x.cid).filter(id => !(S._trKeys || {})[id]);
@@ -12705,6 +12719,290 @@ function sealTab(el){
     try { await setDoc(ref("sealReqs/" + b.dataset.slrv), {status: "rejected", note: "سُحبت الموافقة", decidedAt: new Date().toISOString()}, {merge: true}); } catch (x) { handleWriteErr(x); } });
 }
 
+/* ---- 🏆 المسابقات: المدير التنفيذي ينشئ مسابقة بجوائز مالية ويختار المشاركين (أقسام، كل المدربين أو بعضهم)،
+   مهامها: صح وخطأ، اختيار من متعدد، مقالي، دراسة حالة، فكرة تطوير، مقطع وسؤال، ترتيب خطوات، مهمة عملية بصور أو رابط.
+   الاختيارات تتصحح تلقائياً، والمقالي والعملي تصححه لجنة بدون ما تشوف الأسماء، والمدير يعتمد ويعلن النتائج.
+   contests/{id} · contestKey/{id} الإجابات · contestSub/{cid}__{القسم أو المدرب}__{pid} · contestFiles · contestGrade/{sub}__{دور المحكّم} */
+const CT_T = {tf: "صح أو خطأ", mc: "اختيار من متعدد", essay: "سؤال مقالي", case: "دراسة حالة", idea: "فكرة تطوير", video: "مقطع وسؤال", order: "ترتيب خطوات", task: "مهمة عملية"};
+const CT_MANUAL = it => ["essay", "case", "idea", "task"].includes(it.t) || (it.t === "video" && !(it.opts || []).length);
+const CT_JUDGES = ["admin", "academic", "hr", "finance", "legal", "admaff"];
+const ctMs = v => typeof v === "number" ? v : tsMs0(v);
+const ctState = c => c.status === "published" ? "published" : c.status !== "live" ? "draft" : Date.now() < ctMs(c.start) ? "soon" : Date.now() <= ctMs(c.end) ? "open" : "ended";
+const ctFor = (c, k) => { const a = c.aud || {}; if (!k) return false; return trIsTrainerK(k) ? (a.tr === "all" || (a.tr === "some" && (a.tids || []).includes(k))) : (a.depts || []).includes(k); };
+const ctSubOf = (cid, k, pid) => (S.ctSubs || {})[`${cid}__${k || trMeK()}__${pid || (trPerson() || {}).pid}`] || null;
+const ctIsJudge = c => (c.judges || []).includes(S.adminRole) && S.role === "admin";
+const ctBadge = () => { if (!S.contests || S.adminRole === "admin") return ""; const k = trMeK(), P = trPerson(); const n = S.contests.filter(c => ctState(c) === "open" && ctFor(c, k) && !(P && ctSubOf(c.id, k, P.pid))).length; return n ? ` (${n})` : ""; };
+const ctMoney = n => Number(n || 0).toLocaleString("en-US") + " ريال";
+function watchContests(){
+  if (S._ctSub) return; S._ctSub = true;
+  S.subs.push(onSnapshot(collection(db, "contests"), snap => { S.contests = snap.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => ctMs(b.start) - ctMs(a.start)); afterCt(); }, () => { S.contests = []; }));
+  const k = trMeK(), own = S.adminRole === "admin";
+  if (k || own) S.subs.push(onSnapshot(own ? collection(db, "contestSub") : query(collection(db, "contestSub"), where("who", "==", k)), snap => { S.ctSubs = {}; snap.docs.forEach(d => S.ctSubs[d.id] = {id: d.id, ...d.data({serverTimestamps: "estimate"})}); afterCt(); }, () => { S.ctSubs = {}; }));
+  S.subs.push(() => { S._ctSub = false; S.contests = null; S.ctSubs = null; });
+}
+const afterCt = () => { if (S._ctTesting || busyEditing()) return; if (S.aTab === "contest" || S.ctOpenT) render(); else if (S.view === "admin" || S.role === "trainer") afterData(); };
+async function ctShrink(file){
+  const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = data; });
+  const sc = Math.min(1, 1400 / Math.max(img.width, img.height)), cv = document.createElement("canvas"); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+  const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
+  for (const q of [0.8, 0.65, 0.5, 0.4]) { const out = cv.toDataURL("image/jpeg", q); if (out.length < 880000) return out; }
+  throw new Error("too-big");
+}
+const ctEmbed = u => { const m = String(u || "").match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/); return m ? `<div style="position:relative;padding-top:56.25%"><iframe src="https://www.youtube-nocookie.com/embed/${m[1]}" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:10px" allowfullscreen></iframe></div>` : /\.(mp4|webm)(\?|$)/i.test(u) ? `<video src="${esc(u)}" controls style="width:100%;border-radius:10px"></video>` : `<a href="${esc(u)}" target="_blank" rel="noopener">▶️ افتح المقطع</a>`; };
+
+/* الصفحة لكل الناس */
+function contestTab(el){
+  watchContests(); watchTrain(); if (!S.contests || !S.ctSubs) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
+  if (S.adminRole === "admin" && !S._ctAsJudge) return ctAdmin(el);
+  if (S._ctJ) return ctJudge(el, S.contests.find(c => c.id === S._ctJ));
+  const k = trMeK(), P = trPerson(), open = S.contests.find(c => c.id === S._ctO);
+  if (open && P) return ctTake(el, open, P);
+  const mine = S.contests.filter(c => c.status !== "draft" && (ctFor(c, k) || c.status === "published"));
+  const judge = S.contests.filter(c => ctIsJudge(c) && ["ended", "open"].includes(ctState(c)) && c.items.some(CT_MANUAL));
+  const card = c => { const st = ctState(c), sb = P ? ctSubOf(c.id, k, P.pid) : null, part = ctFor(c, k);
+    return `<div class="card" style="margin:0 0 10px;${st === "open" && part && !sb ? "border-right:4px solid var(--gold)" : ""}"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:flex-start"><div><h3 style="margin:0">🏆 ${esc(c.title)}</h3><div class="muted" style="font-size:13px;margin-top:4px">${{soon: "تبدأ", open: "مفتوحة حتى", ended: "انتهت", published: "أُعلنت النتائج"}[st]} ${st === "soon" ? esc(fmtIso(new Date(ctMs(c.start)).toISOString())) : st === "open" ? esc(fmtIso(new Date(ctMs(c.end)).toISOString())) : ""} · ${c.items.length} مهام · ${c.lim} دقيقة</div></div>
+      <div style="text-align:center"><div style="font-weight:800;color:var(--gold);font-size:18px">${ctMoney((c.prizes || [])[0])}</div><div class="muted" style="font-size:12px">جائزة المركز الأول</div></div></div>
+      ${c.desc ? `<p style="white-space:pre-wrap;margin:8px 0">${esc(c.desc)}</p>` : ""}
+      <div class="row" style="gap:6px;flex-wrap:wrap">${(c.prizes || []).filter(Number).map((p, i) => `<span class="pill">المركز ${i + 1}: ${ctMoney(p)}</span>`).join("")}${c.team ? `<span class="pill p">ترتيب الأقسام كفرق</span>` : ""}</div>
+      ${st === "published" ? ctResultsHTML(c, 10) : ""}
+      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">${part && st === "open" && !sb ? `<button class="btn pri" data-cto="${esc(c.id)}">ادخل المسابقة</button>` : ""}${sb ? `<span class="pill ${sb.status === "submitted" ? "p" : "l"}">${sb.status === "submitted" ? "✓ سلّمت مشاركتك" : "مشاركتك مفتوحة"}</span>${sb.status === "testing" && st === "open" ? ` <button class="btn sm" data-cto="${esc(c.id)}">أكمل مشاركتك</button>` : ""}` : ""}
+        ${st === "published" ? `<button class="btn sm" data-ctr="${esc(c.id)}">النتائج كاملة</button>` : ""}${st === "published" && P && (c.results || []).some(r => r.key === `${k}__${P.pid}` && r.code) ? `<button class="btn sm gold" data-ctc="${esc(c.id)}">🏅 شهادة التميز</button>` : ""}</div></div>`; };
+  el.innerHTML = `<div class="card">${S.adminRole === "admin" ? `<button class="btn sm" id="ctAdm" style="float:left">→ إدارة المسابقات</button>` : ""}<h2 style="margin:0">🏆 المسابقات</h2><p class="muted" style="margin:4px 0 0">مسابقات بجوائز مالية للموظفين والمدربين. المشاركة مرة وحدة، والاختيارات تتصحح تلقائياً، والمقالي والعملي تصححه لجنة من غير ما تشوف اسمك.${P ? ` · تشارك باسم <b>${esc(P.name)}</b>` : ""}</p></div>
+    ${!P && S.role !== "trainer" ? `<div class="card"><p style="margin-top:0">حساب القسم مشترك، فاكتب اسمك الكامل عشان تنحسب مشاركتك لك أنت (نفس الاسم اللي في التدريب).</p><div class="row" style="gap:6px;flex-wrap:wrap"><input type="text" id="ctPN" maxlength="80" class="grow" placeholder="الاسم الرباعي"><button class="btn pri" id="ctPS">حفظ</button></div></div>` : ""}
+    ${judge.length ? `<div class="card" style="border-right:4px solid var(--green)"><b>📝 أنت عضو في لجنة التحكيم</b><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${judge.map(c => `<button class="btn sm pri" data-ctj="${esc(c.id)}">تصحيح: ${esc(c.title)}</button>`).join("")}</div></div>` : ""}
+    ${mine.map(card).join("") || `<div class="card empty">ما فيه مسابقات لك حالياً. تابع هالصفحة، أول ما تنزل مسابقة تطلع هنا.</div>`}`;
+  if ($("#ctAdm")) $("#ctAdm").onclick = () => { S._ctAsJudge = false; render(); };
+  if ($("#ctPS")) $("#ctPS").onclick = () => { const n = $("#ctPN").value.trim().replace(/\s+/g, " "); if (n.split(" ").length < 3) return toast("اكتب اسمك الثلاثي على الأقل"); try { localStorage.setItem("trP_" + k, JSON.stringify({name: n, pid: trSlug(k + "|" + n)})); } catch {} render(); };
+  el.querySelectorAll("[data-cto]").forEach(b => b.onclick = () => { if (!P) return toast("اكتب اسمك أول"); S._ctO = b.dataset.cto; render(); window.scrollTo(0, 0); });
+  el.querySelectorAll("[data-ctj]").forEach(b => b.onclick = () => { S._ctJ = b.dataset.ctj; render(); window.scrollTo(0, 0); });
+  el.querySelectorAll("[data-ctr]").forEach(b => b.onclick = () => ctResultsModal(S.contests.find(c => c.id === b.dataset.ctr)));
+  el.querySelectorAll("[data-ctc]").forEach(b => b.onclick = () => { const c = S.contests.find(x => x.id === b.dataset.ctc); ctCert(c, c.results.find(r => r.key === `${k}__${P.pid}`)); });
+}
+const ctResultsHTML = (c, lim) => { const R = (c.results || []).slice(0, lim || 999);
+  return `${R.length ? `<div class="tbl" style="margin-top:8px"><table><thead><tr><th>المركز</th><th class="nm">الاسم</th><th class="nm">الجهة</th><th>الدرجة</th><th>الجائزة</th></tr></thead><tbody>${R.map(r => `<tr><td>${r.rank <= 3 ? ["🥇", "🥈", "🥉"][r.rank - 1] : r.rank}</td><td class="nm">${esc(r.name)}</td><td class="nm">${esc(r.wlab)}</td><td>${r.pct}%</td><td>${r.prize ? ctMoney(r.prize) : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
+  ${c.team && (c.teams || []).length ? `<p style="margin:10px 0 4px"><b>ترتيب الأقسام</b> (متوسط درجات المشاركين)</p><div class="row" style="gap:6px;flex-wrap:wrap">${c.teams.map((t, i) => `<span class="pill ${i ? "" : "p"}">${i + 1}. ${esc(t.wlab)}: ${t.avg}% (${t.n})</span>`).join("")}</div>` : ""}`; };
+function ctResultsModal(c){ $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">🏆 ${esc(c.title)}</h2><button class="btn sm" id="ctX">إغلاق</button></div>${ctResultsHTML(c)}`; $("#modal").classList.add("on"); $("#ctX").onclick = () => $("#modal").classList.remove("on"); }
+
+/* المشاركة */
+function ctTake(el, c, P){
+  const k = trMeK(), id = `${c.id}__${k}__${P.pid}`, sb = ctSubOf(c.id, k, P.pid), st = ctState(c), limMs = (Number(c.lim) || 20) * 60e3;
+  const back = () => { S._ctO = null; S._ctTesting = false; clearInterval(S._ctTick); render(); };
+  if (!ctFor(c, k) || (st !== "open" && !sb)) { S._ctO = null; return render(); }
+  if (sb && sb.status === "submitted") { el.innerHTML = `<div class="card"><h2 style="margin-top:0">🏆 ${esc(c.title)}</h2><div class="notice">✓ سلّمت مشاركتك ${esc(fmtIso(sb.at))}. النتائج تُعلن بعد تصحيح اللجنة واعتماد المدير التنفيذي.</div><button class="btn sm" id="ctB" style="margin-top:8px">→ المسابقات</button></div>`; $("#ctB").onclick = back; return; }
+  if (!sb) {
+    el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">🏆 ${esc(c.title)}</h2><button class="btn sm" id="ctB">→ رجوع</button></div>${c.desc ? `<p style="white-space:pre-wrap">${esc(c.desc)}</p>` : ""}</div>
+      <div class="card" style="border-right:4px solid var(--gold)"><h3 style="margin-top:0">📋 قبل ما تبدأ</h3><ul style="margin:0;padding-inline-start:20px;line-height:2">
+        <li>المشاركة <b>مرة وحدة فقط</b>، ومدتها <b>${c.lim} دقيقة</b> تبدأ أول ما تضغط «ابدأ» ولا تتوقف لو طلعت من الصفحة.</li>
+        <li>فيها <b>${c.items.length} مهام</b>: ${[...new Set(c.items.map(i => CT_T[i.t]))].join("، ")}. ومجموع الدرجات ${c.items.reduce((a, i) => a + (Number(i.pts) || 0), 0)}.</li>
+        <li>الاختيارات تتصحح تلقائياً، و${c.items.some(CT_MANUAL) ? "المقالي والعملي تصححه <b>لجنة تحكيم</b> من غير ما تشوف اسمك، حسب معيار مكتوب" : "ما فيها أسئلة مقالية"}.</li>
+        <li>عند التعادل يتقدم الأسرع في التسليم.${c.team ? " ودرجتك تنحسب كمان في ترتيب قسمك." : ""}</li>
+        <li>الجوائز: ${(c.prizes || []).filter(Number).map((p, i) => `المركز ${i + 1} ${ctMoney(p)}`).join("، ") || "تُعلن لاحقاً"}. النتائج يعتمدها المدير التنفيذي ثم تُعلن للجميع.</li>
+        <li>لو خلص الوقت ينسلّم اللي جاوبته تلقائياً.</li></ul>
+      <label class="row" style="gap:6px;margin-top:10px;align-items:flex-start"><input type="checkbox" id="ctAg"><b>أقر إني بشارك بنفسي ومن غير مساعدة، وإن مشاركتي باسم ${esc(P.name)}.</b></label>
+      <button class="btn pri" id="ctGo" style="margin-top:10px">ابدأ</button></div>`;
+    $("#ctB").onclick = back;
+    $("#ctGo").onclick = async e => { if (!$("#ctAg").checked) return toast("ضع علامة الإقرار أول"); e.target.disabled = true;
+      try { await setDoc(ref("contestSub/" + id), {cid: c.id, who: k, pid: P.pid, name: P.name.slice(0, 80), wlab: trMeLab().slice(0, 60), startAt: serverTimestamp(), status: "testing"}); S._ctTesting = true; S._ctA = {}; logAction("دخول مسابقة", `${c.title} · ${P.name}`); }
+      catch (x) { e.target.disabled = false; toast(x && x.code === "permission-denied" ? "المسابقة مو مفتوحة الحين" : "تعذّر البدء"); } };
+    return;
+  }
+  const endAt = tsMs0(sb.startAt) + limMs, left = endAt - Date.now();
+  if (left <= 0) { el.innerHTML = `<div class="card"><div class="notice err">انتهى وقت مشاركتك قبل التسليم.</div><button class="btn sm" id="ctB" style="margin-top:8px">→ المسابقات</button></div>`; $("#ctB").onclick = back; return; }
+  S._ctTesting = true; const A = S._ctA = S._ctA || {}, seed = c.id + k + P.pid;
+  const item = (it, i) => { const n = `<b>${i + 1}.</b> <span class="pill">${CT_T[it.t]} · ${it.pts} درجة</span>`;
+    if (it.t === "tf") return `<div>${n}<div style="margin:6px 0">${esc(it.text)}</div>${[[1, "صح"], [0, "خطأ"]].map(([v, l]) => `<label class="row" style="gap:6px"><input type="radio" name="ct-${i}" value="${v}" ${A[i] === !!v ? "checked" : ""}>${l}</label>`).join("")}</div>`;
+    if (it.t === "mc" || (it.t === "video" && (it.opts || []).length)) { const ord = trShuf(seed + i, it.opts.length);
+      return `<div>${n}${it.t === "video" ? `<div style="margin:8px 0">${ctEmbed(it.url)}</div><div id="ctv-${i}" class="muted" data-dur="${Number(it.dur) || 0}"></div>` : ""}<div style="margin:6px 0">${esc(it.text)}</div><div ${it.t === "video" ? `id="ctvq-${i}" style="display:none"` : ""}>${ord.map(o => `<label class="row" style="gap:6px;align-items:flex-start;margin:4px 0"><input type="radio" name="ct-${i}" value="${o}" ${A[i] === o ? "checked" : ""}>${esc(it.opts[o])}</label>`).join("")}</div></div>`; }
+    if (it.t === "video") return `<div>${n}<div style="margin:8px 0">${ctEmbed(it.url)}</div><div id="ctv-${i}" class="muted" data-dur="${Number(it.dur) || 0}"></div><div style="margin:6px 0">${esc(it.text)}</div><div id="ctvq-${i}" style="display:none"><textarea data-ct="${i}" rows="5" maxlength="4000">${esc(A[i] || "")}</textarea></div></div>`;
+    if (it.t === "order") { const cur = Array.isArray(A[i]) ? A[i] : (A[i] = trShuf(seed + "o" + i, it.steps.length));
+      return `<div>${n}<div style="margin:6px 0">${esc(it.text)}</div><ol style="padding-inline-start:20px">${cur.map((s, j) => `<li style="margin:4px 0"><span class="row" style="gap:6px;align-items:center"><span class="grow">${esc(it.steps[s])}</span><button class="btn sm" data-up="${i}:${j}" ${j ? "" : "disabled"}>▲</button><button class="btn sm" data-dn="${i}:${j}" ${j < cur.length - 1 ? "" : "disabled"}>▼</button></span></li>`).join("")}</ol></div>`; }
+    if (it.t === "task") { const a = A[i] || {};
+      return `<div>${n}<div style="margin:6px 0;white-space:pre-wrap">${esc(it.text)}</div>${it.crit ? `<div class="muted" style="font-size:13px">معيار التقييم: ${esc(it.crit)}</div>` : ""}<textarea data-ct="${i}" rows="5" maxlength="4000" placeholder="اشرح عملك">${esc(a.txt || "")}</textarea>
+        <input type="url" data-ctl="${i}" dir="ltr" placeholder="رابط (اختياري)" value="${esc(a.link || "")}" style="margin-top:6px"><div class="row" style="gap:6px;margin-top:6px;align-items:center"><input type="file" accept="image/*" data-ctf="${i}"><span class="muted">${a.n || 0} من 3 صور مرفوعة</span></div></div>`; }
+    return `<div>${n}<div style="margin:6px 0;white-space:pre-wrap">${esc(it.text)}</div>${it.crit ? `<div class="muted" style="font-size:13px">معيار التقييم: ${esc(it.crit)}</div>` : ""}<textarea data-ct="${i}" rows="6" maxlength="4000">${esc(A[i] || "")}</textarea></div>`; };
+  el.innerHTML = `<div class="card" style="position:sticky;top:0;z-index:3"><div class="row" style="justify-content:space-between;align-items:center"><b>🏆 ${esc(c.title)}</b><span class="pill a" id="ctClock"></span></div></div>
+    ${c.items.map((it, i) => `<div class="card">${item(it, i)}</div>`).join("")}
+    <div class="card"><button class="btn pri" id="ctSend">تسليم المشاركة</button></div>`;
+  const grab = () => { el.querySelectorAll("[data-ct]").forEach(t => { const i = +t.dataset.ct; if (c.items[i].t === "task") A[i] = {...(A[i] || {}), txt: t.value}; else A[i] = t.value; });
+    el.querySelectorAll("[data-ctl]").forEach(t => { const i = +t.dataset.ctl; A[i] = {...(A[i] || {}), link: t.value.trim()}; });
+    c.items.forEach((it, i) => { const r = el.querySelector(`[name="ct-${i}"]:checked`); if (r) A[i] = it.t === "tf" ? r.value === "1" : Number(r.value); }); };
+  el.querySelectorAll("[data-up],[data-dn]").forEach(b => b.onclick = () => { grab(); const [i, j] = (b.dataset.up || b.dataset.dn).split(":").map(Number), a = A[i], t = b.dataset.up ? j - 1 : j + 1; [a[j], a[t]] = [a[t], a[j]]; S._ctTesting = false; render(); S._ctTesting = true; });
+  el.querySelectorAll("[data-ctf]").forEach(f => f.onchange = async () => { const i = +f.dataset.ctf, a = A[i] = {...(A[i] || {})}; if ((a.n || 0) >= 3) return toast("الحد 3 صور"); grab();
+    try { const img = await ctShrink(f.files[0]); await setDoc(ref(`contestFiles/${id}_${i}_${a.n || 0}`), {sub: id, cid: c.id, img}); a.n = (a.n || 0) + 1; toast("انرفعت الصورة"); S._ctTesting = false; render(); S._ctTesting = true; } catch (x) { toast("ما انرفعت الصورة، جرّب صورة أصغر"); } });
+  const vids = el.querySelectorAll("[data-dur]"); vids.forEach(v => { const i = v.id.split("-")[1], key = "ctv" + id + i; let t0 = Number(sessionStorage.getItem(key)) || Date.now(); try { sessionStorage.setItem(key, t0); } catch {} v.dataset.t0 = t0; });
+  const send = async auto => { clearInterval(S._ctTick); grab(); const b = $("#ctSend"); if (b) b.disabled = true;
+    const ans = Object.fromEntries(c.items.map((it, i) => [i, it.t === "task" ? {txt: String((A[i] || {}).txt || "").slice(0, 4000), link: String((A[i] || {}).link || "").slice(0, 400), n: (A[i] || {}).n || 0} : typeof A[i] === "string" ? A[i].slice(0, 4000) : A[i] === undefined ? null : A[i]]));   // خريطة لا مصفوفة: Firestore ما يقبل مصفوفة داخل مصفوفة (إجابة الترتيب)
+    try { await setDoc(ref("contestSub/" + id), {status: "submitted", ans, at: new Date().toISOString(), dur: Math.round((Date.now() - tsMs0(sb.startAt)) / 1000)}, {merge: true}); S._ctTesting = false; S._ctA = null; logAction("تسليم مسابقة", `${c.title} · ${P.name}`); toast(auto ? "خلص الوقت وانسلّمت مشاركتك" : "انسلّمت مشاركتك، بالتوفيق"); render(); }
+    catch (x) { if (b) b.disabled = false; S._ctTesting = false; toast("ما انسلّمت: انتهى الوقت أو انقطع الاتصال"); render(); } };
+  $("#ctSend").onclick = () => { grab(); const empty = c.items.filter((it, i) => A[i] === undefined || A[i] === "" || (it.t === "task" && !(A[i].txt || "").trim())).length;
+    if (!S._ctSure) { S._ctSure = 1; $("#ctSend").textContent = empty ? `باقي ${empty} مهام بدون إجابة، متأكد تسلّم؟` : "متأكد؟ ما تقدر تعدّل بعد التسليم"; return; } S._ctSure = 0; send(false); };
+  const tick = () => { const l = endAt - Date.now(), x = $("#ctClock"); if (!x) return clearInterval(S._ctTick); if (l <= 10e3) return send(true); const m = Math.floor(l / 60e3), s = Math.floor(l / 1000) % 60; x.textContent = `باقي ${m}:${String(s).padStart(2, "0")}`;
+    el.querySelectorAll("[data-dur]").forEach(v => { const i = v.id.split("-")[1], rem = Math.ceil((Number(v.dataset.t0) + Number(v.dataset.dur) * 1000 - Date.now()) / 1000), q = $("#ctvq-" + i); if (rem > 0) v.textContent = `⏳ شاهد المقطع، السؤال يفتح بعد ${rem} ثانية`; else { v.textContent = ""; if (q) q.style.display = ""; } }); };
+  clearInterval(S._ctTick); S._ctTick = setInterval(tick, 1000); tick();
+}
+
+/* لجنة التحكيم: المشاركات بدون أسماء */
+function ctJudge(el, c){
+  if (!c) { S._ctJ = null; return render(); }
+  const role = S.adminRole, idx = c.items.map((it, i) => CT_MANUAL(it) ? i : -1).filter(i => i >= 0);
+  if (!S._ctJL || S._ctJL.cid !== c.id) { S._ctJL = {cid: c.id, subs: null};
+    Promise.all([getDocs(query(collection(db, "contestSub"), where("cid", "==", c.id))), getDocs(query(collection(db, "contestGrade"), where("cid", "==", c.id), where("role", "==", role)))])
+      .then(([a, g]) => { const G = {}; g.docs.forEach(d => G[d.data().sub] = d.data().s || {}); S._ctJL = {cid: c.id, subs: a.docs.map(d => ({id: d.id, ...d.data()})).filter(x => x.status === "submitted" && x.who !== role).sort((x, y) => trSlug(x.id).localeCompare(trSlug(y.id))), G}; render(); })
+      .catch(e => { console.error(e); toast("تعذّر تحميل المشاركات"); }); }
+  const L = S._ctJL.subs;
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">📝 تحكيم: ${esc(c.title)}</h2><button class="btn sm" id="ctB">→ رجوع</button></div><p class="muted" style="margin:6px 0 0">الأسماء مخفية. قيّم كل إجابة حسب المعيار المكتوب، والدرجة النهائية متوسط تقييم أعضاء اللجنة. مشاركات قسمك ما تطلع لك.</p></div>
+    ${!L ? `<div class="card muted">جاري التحميل…</div>` : L.map((x, n) => `<div class="card"><h3 style="margin-top:0">مشارك #${n + 1} ${Object.keys(S._ctJL.G[x.id] || {}).length >= idx.length ? `<span class="pill p">✓ قيّمته</span>` : ""}</h3>
+      ${idx.map(i => { const it = c.items[i], a = (x.ans || [])[i], v = (S._ctJL.G[x.id] || {})[i];
+        return `<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><b>${i + 1}. ${CT_T[it.t]}:</b> ${esc(it.text)}${it.crit ? `<div class="muted" style="font-size:13px">المعيار: ${esc(it.crit)}</div>` : ""}
+          <div style="white-space:pre-wrap;background:var(--soft,#f6f8f6);padding:8px;border-radius:8px;margin:6px 0">${esc(it.t === "task" ? (a || {}).txt || "" : a || "") || `<span class="muted">ما جاوب</span>`}</div>
+          ${it.t === "task" && (a || {}).link ? `<a href="${esc(a.link)}" target="_blank" rel="noopener" dir="ltr">${esc(a.link)}</a>` : ""}${it.t === "task" && (a || {}).n ? `<div class="row" style="gap:6px;flex-wrap:wrap" data-ctimgs="${esc(x.id)}" data-ci="${i}" data-cn="${a.n}"></div>` : ""}
+          <label class="row" style="gap:6px;align-items:center;margin-top:6px">الدرجة من ${it.pts}<input type="number" min="0" max="${it.pts}" step="0.5" style="width:80px" data-g="${esc(x.id)}:${i}" value="${v ?? ""}"></label></div>`; }).join("")}
+      <button class="btn sm pri" data-gs="${esc(x.id)}" style="margin-top:8px">حفظ تقييمي</button></div>`).join("") || `<div class="card empty">ما فيه مشاركات مسلّمة للحين.</div>`}`;
+  $("#ctB").onclick = () => { S._ctJ = null; S._ctJL = null; render(); };
+  el.querySelectorAll("[data-ctimgs]").forEach(async box => { const sid = box.dataset.ctimgs, i = box.dataset.ci, n = box.dataset.cn; for (let j = 0; j < Number(n); j++) { try { const d = await getDoc(ref(`contestFiles/${sid}_${i}_${j}`)); if (d.exists()) box.insertAdjacentHTML("beforeend", `<a href="${d.data().img}" target="_blank"><img src="${d.data().img}" style="max-width:160px;border-radius:8px;border:1px solid var(--line)"></a>`); } catch {} } });
+  el.querySelectorAll("[data-gs]").forEach(b => b.onclick = async () => { const sid = b.dataset.gs, s = {};
+    for (const inp of el.querySelectorAll(`[data-g^="${sid}:"]`)) { const i = inp.dataset.g.split(":").pop(), v = inp.value.trim(); if (v === "") return toast("قيّم كل الإجابات قبل الحفظ"); const num = Number(v), max = Number(c.items[i].pts); if (!(num >= 0 && num <= max)) return toast(`الدرجة لازم بين 0 و${max}`); s[i] = num; }
+    try { await setDoc(ref(`contestGrade/${sid}__${role}`), {sub: sid, cid: c.id, role, s, at: new Date().toISOString()}); S._ctJL.G[sid] = s; toast("انحفظ تقييمك"); render(); } catch (e) { handleWriteErr(e); } });
+}
+
+/* المدير التنفيذي: إنشاء المسابقات وحساب النتائج وإعلانها */
+const CT_SAMPLE = () => ({title: "مسابقة التميز المهني الأولى", desc: "مسابقة لكل الموظفين والمدربين تقيس الفهم العملي لإجراءات المعهد ومهارات الخدمة. الجوائز للمراكز الثلاثة الأولى.", lim: 40, team: true, prizes: [1000, 500, 250],
+  aud: {depts: TR_DEPTS.filter(k => !["hr", "legal"].includes(k)), tr: "all", tids: []}, judges: ["admin", "hr", "legal"], start: Date.now() + 864e5, end: Date.now() + 8 * 864e5,
+  items: [
+    {t: "tf", text: "يجوز للمدرب تعديل الدرجات بعد اعتمادها من الشؤون الأكاديمية مباشرة من حسابه.", pts: 2, a: false},
+    {t: "mc", text: "اتصل شخص يقول إنه أخو المتدرب ويطلب درجاته. ما التصرف الصحيح؟", pts: 3, optsText: "تعطيه الدرجات لأنه من الأسرة\n*تعتذر لعدم وجود صلاحية مسجلة له وتوجهه للمتدرب أو ولي الأمر المسجل\nترسلها له بالواتساب\nتطلب منه الحضور للمعهد ثم تعطيه"},
+    {t: "order", text: "رتّب مراحل طلب الانسحاب من البداية للنهاية.", pts: 4, stepsText: "يرفع المتدرب الطلب من البوابة\nتراجعه الشؤون الأكاديمية\nتحدد المالية الموقف المالي\nيعتمده المدير التنفيذي\nتصرف المالية الاسترداد إن وجد"},
+    {t: "video", text: "شاهد المقطع، ثم اذكر أهم ثلاثة أخطاء في التعامل مع المتقدم وكيف تصححها.", pts: 6, url: "", dur: 120, optsText: ""},
+    {t: "essay", text: "اكتب رداً احترافياً على متدرب كتب تقييماً سلبياً في خرائط جوجل عن تأخر إصدار شهادته.", pts: 10, crit: "التعاطف (3) · وضوح الحل والموعد (4) · نقل الحوار للخاص واللغة المهنية (3)"},
+    {t: "case", text: "ارتفع الغياب 30% في شعبة مسائية خلال شهر. حلل الأسباب المحتملة واقترح ثلاثة إجراءات بمالك وموعد لكل إجراء.", pts: 10, crit: "منطقية التحليل (4) · قابلية الإجراءات للتنفيذ (4) · المالك والموعد (2)"},
+    {t: "task", text: "مهمة عملية حسب دورك: المدرب يرفع خطة محاضرة تطبيقية، وموظف القبول يكتب سكربت مكالمة، والتسويق يصمم منشوراً. ارفع صورة أو رابطاً واشرح عملك.", pts: 15, crit: "الجودة المهنية (6) · الارتباط بعمل المعهد (5) · الإبداع (4)"},
+    {t: "idea", text: "اقترح فكرة تطوير توفر وقتاً أو تحسن خدمة في قسمك: المشكلة، الفكرة، الأثر المتوقع، وخطوات التنفيذ.", pts: 10, crit: "وضوح المشكلة (2) · قابلية التنفيذ (4) · حجم الأثر (4)"}]});
+function ctAdmin(el){
+  const ed = S._ctEd, C = S.contests;
+  if (ed) return ctEditor(el, ed);
+  if (S._ctRes) return ctCompute(el, C.find(c => c.id === S._ctRes));
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">🏆 المسابقات</h2><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm gold" id="ctSmp">✨ مسابقة نموذجية بكل أنواع المهام</button><button class="btn sm pri" id="ctNew">➕ مسابقة جديدة</button>${C.some(c => ctIsJudge(c)) ? `<button class="btn sm" id="ctAsJ">📝 أحكّم بنفسي</button>` : ""}</div></div>
+    <p class="muted" style="margin:6px 0 0">أنشئ المسابقة، واختر المشاركين ولجنة التحكيم والجوائز، وانشرها. بعد نهاية وقتها تصحح اللجنة المقالي والعملي، ثم تحسب النتائج وتعتمدها وتُعلن للجميع مع شهادات تميز للفائزين.</p></div>
+  ${C.map(c => { const st = ctState(c), n = Object.values(S.ctSubs || {}).filter(x => x.cid === c.id), done = n.filter(x => x.status === "submitted").length;
+    return `<div class="card" style="margin:0 0 8px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><div><b>🏆 ${esc(c.title)}</b> <span class="pill ${st === "open" ? "p" : st === "published" ? "" : "l"}">${{draft: "مسودة", soon: "منشورة، لم تبدأ", open: "مفتوحة الآن", ended: "انتهت، بانتظار التحكيم والنتائج", published: "أُعلنت النتائج"}[st]}</span>
+      <div class="muted" style="font-size:13px">${c.items.length} مهام · ${c.lim} د · ${done} سلّموا من ${n.length} دخلوا · الجوائز ${(c.prizes || []).filter(Number).map(ctMoney).join(" / ")}</div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${["draft", "soon"].includes(st) ? `<button class="btn sm" data-cte="${esc(c.id)}">تعديل</button>` : ""}${st === "draft" ? `<button class="btn sm pri" data-ctp="${esc(c.id)}">نشر</button>` : ""}${["ended", "open"].includes(st) && done ? `<button class="btn sm gold" data-ctres="${esc(c.id)}">حساب النتائج</button>` : ""}${st === "published" ? `<button class="btn sm" data-ctr="${esc(c.id)}">النتائج</button>` : ""}</div></div></div>`; }).join("") || `<div class="card empty">ما فيه مسابقات للحين. جرّب «مسابقة نموذجية» وعدّلها.</div>`}`;
+  $("#ctNew").onclick = () => { S._ctEd = {title: "", desc: "", lim: 30, team: false, prizes: [1000, 500, 250], aud: {depts: TR_DEPTS.filter(k => k !== "hr"), tr: "all", tids: []}, judges: ["hr"], start: Date.now() + 864e5, end: Date.now() + 8 * 864e5, items: []}; render(); };
+  $("#ctSmp").onclick = () => { S._ctEd = CT_SAMPLE(); render(); window.scrollTo(0, 0); };
+  if ($("#ctAsJ")) $("#ctAsJ").onclick = () => { S._ctAsJudge = true; render(); };
+  el.querySelectorAll("[data-cte]").forEach(b => b.onclick = async () => { const c = C.find(x => x.id === b.dataset.cte); let K = []; try { const d = await getDoc(ref("contestKey/" + c.id)); K = d.exists() ? d.data().k || [] : []; } catch {}
+    S._ctEd = {...c, items: c.items.map((it, i) => ({...it, a: it.t === "tf" ? K[i] : undefined, optsText: (it.opts || []).map((o, j) => (j === K[i] ? "*" : "") + o).join("\n"), stepsText: it.t === "order" ? (K[i] || []).map(s => it.steps[s]).join("\n") : ""}))}; render(); window.scrollTo(0, 0); });
+  el.querySelectorAll("[data-ctp]").forEach(b => b.onclick = async () => { const c = C.find(x => x.id === b.dataset.ctp); if (ctMs(c.end) <= Date.now()) return toast("عدّل موعد النهاية أول"); try { await setDoc(ref("contests/" + c.id), {status: "live"}, {merge: true}); logAction("نشر مسابقة", c.title); toast("انتشرت، وتطلع للمشاركين"); } catch (e) { handleWriteErr(e); } });
+  el.querySelectorAll("[data-ctres]").forEach(b => b.onclick = () => { S._ctRes = b.dataset.ctres; render(); });
+  el.querySelectorAll("[data-ctr]").forEach(b => b.onclick = () => ctResultsModal(C.find(c => c.id === b.dataset.ctr)));
+}
+function ctEditor(el, ed){
+  const trs = Object.values(S.trainers || {}).filter(t => !t.disabled).sort((a, b) => String(a.name).localeCompare(String(b.name), "ar"));
+  const f = (i, k, ph, rows) => `<textarea data-ie="${i}:${k}" rows="${rows || 2}" placeholder="${esc(ph)}">${esc(ed.items[i][k] || "")}</textarea>`;
+  el.innerHTML = `<div class="card" style="border-right:4px solid var(--gold)"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${ed.id ? "تعديل مسابقة" : "مسابقة جديدة"}</h2><button class="btn sm" id="ctC">إلغاء</button></div>
+    <label class="f">العنوان<input type="text" data-e="title" maxlength="100" value="${esc(ed.title)}"></label>
+    <label class="f">الوصف<textarea data-e="desc" rows="3" maxlength="1500">${esc(ed.desc)}</textarea></label>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><label class="f grow">تبدأ<input type="datetime-local" id="ctS" value="${dtLocal(ctMs(ed.start))}"></label><label class="f grow">تنتهي<input type="datetime-local" id="ctE" value="${dtLocal(ctMs(ed.end))}"></label><label class="f" style="width:130px">المدة (دقيقة)<input type="number" data-e="lim" min="5" max="180" value="${esc(ed.lim)}"></label></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${[0, 1, 2].map(i => `<label class="f" style="width:150px">جائزة المركز ${i + 1} (ريال)<input type="number" min="0" data-pz="${i}" value="${esc((ed.prizes || [])[i] || "")}"></label>`).join("")}</div>
+    <div style="margin-top:8px"><b>المشاركون</b><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px">${TR_DEPTS.map(k => `<label class="row" style="gap:4px"><input type="checkbox" data-dp="${k}" ${(ed.aud.depts || []).includes(k) ? "checked" : ""}>${esc(ROLES[k] || k)}</label>`).join("")}</div>
+      <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px"><b>المدربين:</b>${[["all", "كلهم"], ["some", "أختار منهم"], ["none", "بدون مدربين"]].map(([v, l]) => `<label class="row" style="gap:4px"><input type="radio" name="ctTr" value="${v}" ${ed.aud.tr === v ? "checked" : ""}>${l}</label>`).join("")}</div>
+      ${ed.aud.tr === "some" ? `<div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">${trs.map(t => `<label class="row" style="gap:4px"><input type="checkbox" data-tid="${esc(t.id)}" ${(ed.aud.tids || []).includes(t.id) ? "checked" : ""}>${esc(trainerTitle(t))}</label>`).join("") || `<span class="muted">ما فيه مدربين</span>`}</div>` : ""}</div>
+    <div style="margin-top:8px"><b>لجنة التحكيم</b> <span class="muted">(تصحح المقالي والعملي بدون أسماء، والدرجة متوسط تقييمهم)</span><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px">${CT_JUDGES.map(k => `<label class="row" style="gap:4px"><input type="checkbox" data-jg="${k}" ${(ed.judges || []).includes(k) ? "checked" : ""}>${k === "admin" ? "أنا (المدير التنفيذي)" : esc(ROLES[k] || k)}</label>`).join("")}</div></div>
+    <label class="row" style="gap:6px;margin-top:8px"><input type="checkbox" data-e="team" ${ed.team ? "checked" : ""}>اعرض ترتيب الأقسام كفرق (متوسط درجات كل قسم)</label></div>
+  ${ed.items.map((it, i) => `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><b>${i + 1}. ${CT_T[it.t]}</b><div class="row" style="gap:6px"><label class="row" style="gap:4px">الدرجة<input type="number" min="1" max="100" data-ie="${i}:pts" value="${esc(it.pts || 5)}" style="width:70px"></label><button class="btn sm" data-iu="${i}" ${i ? "" : "disabled"}>▲</button><button class="btn sm danger" data-ix="${i}">حذف</button></div></div>
+    ${f(i, "text", it.t === "tf" ? "العبارة" : "نص السؤال أو المهمة", it.t === "case" || it.t === "task" ? 4 : 2)}
+    ${it.t === "tf" ? `<div class="row" style="gap:10px;margin-top:4px">الإجابة:${[[true, "صح"], [false, "خطأ"]].map(([v, l]) => `<label class="row" style="gap:4px"><input type="radio" name="tfa-${i}" data-tf="${i}" value="${v}" ${it.a === v ? "checked" : ""}>${l}</label>`).join("")}</div>` : ""}
+    ${it.t === "mc" ? f(i, "optsText", "خيار في كل سطر، والصحيح قبله *", 4) : ""}
+    ${it.t === "video" ? `<div class="row" style="gap:6px;margin-top:4px"><input type="url" dir="ltr" data-ie="${i}:url" placeholder="رابط المقطع (يوتيوب أو mp4)" value="${esc(it.url || "")}" class="grow"><label class="row" style="gap:4px">السؤال يفتح بعد<input type="number" min="0" max="1800" data-ie="${i}:dur" value="${esc(it.dur || 0)}" style="width:80px">ثانية</label></div>${f(i, "optsText", "اختياري: خيارات في كل سطر والصحيح قبله * — اتركه فاضي لو تبي الإجابة مقالية تصححها اللجنة", 3)}` : ""}
+    ${it.t === "order" ? f(i, "stepsText", "الخطوات بترتيبها الصحيح، خطوة في كل سطر (تنعرض للمشارك مخلوطة)", 4) : ""}
+    ${CT_MANUAL(it) ? f(i, "crit", "معيار التصحيح للجنة، مثال: الوضوح (3) · قابلية التنفيذ (4) · الأثر (3)", 2) : ""}</div>`).join("")}
+  <div class="card"><b>أضف مهمة:</b><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${Object.entries(CT_T).map(([t, l]) => `<button class="btn sm" data-add="${t}">➕ ${l}</button>`).join("")}</div>
+    <div class="row" style="gap:6px;margin-top:12px"><button class="btn pri" id="ctSave">حفظ كمسودة</button><button class="btn gold" id="ctSaveP">حفظ ونشر</button>${ed.id ? `<button class="btn danger sm" id="ctDel">حذف المسابقة</button>` : ""}</div></div>`;
+  const pull = () => {
+    el.querySelectorAll("[data-e]").forEach(x => { const k = x.dataset.e; ed[k] = x.type === "checkbox" ? x.checked : k === "lim" ? Number(x.value) || 30 : x.value; });
+    el.querySelectorAll("[data-ie]").forEach(x => { const [i, k] = x.dataset.ie.split(":"); ed.items[i][k] = ["pts", "dur"].includes(k) ? Number(x.value) || 0 : x.value; });
+    el.querySelectorAll("[data-tf]:checked").forEach(x => { ed.items[x.dataset.tf].a = x.value === "true"; });
+    ed.prizes = [...el.querySelectorAll("[data-pz]")].map(x => Math.max(0, Number(x.value) || 0));
+    ed.aud = {depts: [...el.querySelectorAll("[data-dp]:checked")].map(x => x.dataset.dp), tr: (el.querySelector("[name=ctTr]:checked") || {}).value || "none", tids: [...el.querySelectorAll("[data-tid]:checked")].map(x => x.dataset.tid).concat(ed.aud.tr === "some" && !el.querySelector("[data-tid]") ? ed.aud.tids || [] : [])};
+    ed.judges = [...el.querySelectorAll("[data-jg]:checked")].map(x => x.dataset.jg);
+    const s = Date.parse($("#ctS").value), e = Date.parse($("#ctE").value); if (s) ed.start = s; if (e) ed.end = e; };
+  $("#ctC").onclick = () => { S._ctEd = null; render(); };
+  el.querySelectorAll("[name=ctTr]").forEach(r => r.onchange = () => { pull(); render(); });
+  el.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { pull(); ed.items.push({t: b.dataset.add, text: "", pts: ["essay", "case", "idea"].includes(b.dataset.add) ? 10 : b.dataset.add === "task" ? 15 : 3}); render(); });
+  el.querySelectorAll("[data-ix]").forEach(b => b.onclick = () => { pull(); ed.items.splice(+b.dataset.ix, 1); render(); });
+  el.querySelectorAll("[data-iu]").forEach(b => b.onclick = () => { pull(); const i = +b.dataset.iu; [ed.items[i - 1], ed.items[i]] = [ed.items[i], ed.items[i - 1]]; render(); });
+  const save = async (pub, btn) => { pull();
+    if (!ed.title.trim()) return toast("اكتب عنوان المسابقة"); if (!ed.items.length) return toast("أضف مهمة وحدة على الأقل"); if (!(ed.end > ed.start)) return toast("موعد النهاية لازم بعد البداية");
+    if (!ed.aud.depts.length && ed.aud.tr === "none") return toast("اختر المشاركين"); if (ed.aud.tr === "some" && !ed.aud.tids.length) return toast("اختر المدربين المشاركين");
+    if (ed.items.some(CT_MANUAL) && !ed.judges.length) return toast("اختر لجنة التحكيم للمهام المقالية والعملية");
+    const clash = ed.judges.filter(j => ed.aud.depts.includes(j)); if (clash.length) return toast(`تعارض مصالح: ${clash.map(j => ROLES[j] || j).join("، ")} في اللجنة ومشارك بنفس الوقت. شيله من أحدهما`);
+    const items = [], K = [];
+    for (const [i, it] of ed.items.entries()) { if (!String(it.text || "").trim()) return toast(`اكتب نص المهمة ${i + 1}`);
+      const base = {t: it.t, text: String(it.text).trim().slice(0, 3000), pts: Math.max(1, Math.min(100, Number(it.pts) || 1))};
+      if (it.t === "tf") { if (typeof it.a !== "boolean") return toast(`حدد إجابة المهمة ${i + 1}`); items.push(base); K.push(it.a); }
+      else if (it.t === "mc" || (it.t === "video" && String(it.optsText || "").trim())) { const p = trParse("س | " + String(it.optsText || "").split("\n").map(x => x.trim()).filter(Boolean).join(" | "))[0]; if (!p || p.o.length < 2) return toast(`المهمة ${i + 1}: خياران على الأقل وواحد يبدأ بـ *`);
+        items.push({...base, opts: p.o, ...(it.t === "video" ? {url: String(it.url || "").trim(), dur: Number(it.dur) || 0} : {})}); K.push(p.a); }
+      else if (it.t === "order") { const st = String(it.stepsText || "").split("\n").map(x => x.trim()).filter(Boolean); if (st.length < 3) return toast(`المهمة ${i + 1}: 3 خطوات على الأقل`); const sh = trShuf(ed.title + i + st.join(), st.length);
+        items.push({...base, steps: sh.map(j => st[j])}); K.push(st.map((_, j) => sh.indexOf(j))); }
+      else { if (it.t === "video" && !String(it.url || "").trim()) return toast(`المهمة ${i + 1}: ضع رابط المقطع`); items.push({...base, crit: String(it.crit || "").trim().slice(0, 600), ...(it.t === "video" ? {url: String(it.url).trim(), dur: Number(it.dur) || 0} : {})}); K.push(null); } }
+    btn.disabled = true; const id = ed.id || "ct-" + uid() + uid();
+    try { const b = writeBatch(db); b.set(ref("contests/" + id), {title: ed.title.trim().slice(0, 100), desc: String(ed.desc || "").trim().slice(0, 1500), start: ed.start, end: ed.end, lim: Math.max(5, Math.min(180, Number(ed.lim) || 30)), team: !!ed.team, prizes: ed.prizes, aud: ed.aud, judges: ed.judges, items, status: pub ? "live" : ed.status === "live" ? "live" : "draft", at: ed.at || new Date().toISOString()});
+      b.set(ref("contestKey/" + id), {k: Object.fromEntries(K.map((v, i) => [i, v]))}); await b.commit(); S._ctEd = null; logAction(pub ? "نشر مسابقة" : "حفظ مسابقة", ed.title); toast(pub ? "انتشرت المسابقة" : "انحفظت"); }
+    catch (x) { btn.disabled = false; handleWriteErr(x); } };
+  $("#ctSave").onclick = e => save(false, e.target); $("#ctSaveP").onclick = e => save(true, e.target);
+  if ($("#ctDel")) $("#ctDel").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "متأكد؟"; return; } try { const b = writeBatch(db); b.delete(ref("contests/" + ed.id)); b.delete(ref("contestKey/" + ed.id)); await b.commit(); S._ctEd = null; } catch (x) { handleWriteErr(x); } };
+}
+function ctCompute(el, c){
+  if (!c) { S._ctRes = null; return render(); }
+  if (!S._ctCalc || S._ctCalc.cid !== c.id) { S._ctCalc = {cid: c.id};
+    Promise.all([getDoc(ref("contestKey/" + c.id)), getDocs(query(collection(db, "contestSub"), where("cid", "==", c.id))), getDocs(query(collection(db, "contestGrade"), where("cid", "==", c.id)))]).then(([k, s, g]) => {
+      const K = k.exists() ? k.data().k || [] : [], G = {}; g.docs.forEach(d => { const x = d.data(); (G[x.sub] = G[x.sub] || []).push(x); });
+      const max = c.items.reduce((a, i) => a + Number(i.pts), 0), man = c.items.map((it, i) => CT_MANUAL(it) ? i : -1).filter(i => i >= 0);
+      const rows = s.docs.map(d => ({id: d.id, ...d.data()})).filter(x => x.status === "submitted").map(x => { let auto = 0, manual = 0, missing = 0;
+        c.items.forEach((it, i) => { const a = (x.ans || [])[i];
+          if (CT_MANUAL(it)) { const gs = (G[x.id] || []).map(g => (g.s || {})[i]).filter(v => v !== undefined); if (!gs.length) missing++; else manual += gs.reduce((p, v) => p + Number(v), 0) / gs.length; }
+          else if (it.t === "order") { const k2 = K[i] || []; auto += Array.isArray(a) && k2.length ? Number(it.pts) * a.filter((v, j) => v === k2[j]).length / k2.length : 0; }
+          else if (a === K[i]) auto += Number(it.pts); });
+        const total = Math.round((auto + manual) * 10) / 10; return {...x, auto: Math.round(auto * 10) / 10, manual: Math.round(manual * 10) / 10, total, pct: max ? Math.round(total / max * 100) : 0, missing, judges: (G[x.id] || []).length}; })
+        .sort((a, b) => b.total - a.total || (a.dur || 1e9) - (b.dur || 1e9));
+      rows.forEach((r, i) => { r.rank = i + 1; r.prize = Number((c.prizes || [])[i]) || 0; });
+      S._ctCalc = {cid: c.id, rows, max, manN: man.length}; render(); }).catch(e => { console.error(e); toast("تعذّر حساب النتائج"); }); }
+  const R = S._ctCalc.rows, pend = (R || []).filter(r => r.missing).length;
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">📊 نتائج: ${esc(c.title)}</h2><button class="btn sm" id="ctB">→ رجوع</button></div>
+    ${!R ? `<p class="muted">جاري الحساب…</p>` : `<p class="muted" style="margin:6px 0 0">${R.length} مشاركة مسلّمة · الدرجة من ${S._ctCalc.max} · التعادل يحسمه الأسرع${pend ? ` · <b style="color:var(--abs)">${pend} مشاركة ما اكتمل تحكيمها</b>` : ""}</p>`}</div>
+  ${R ? `<div class="card"><div class="tbl"><table><thead><tr><th>المركز</th><th class="nm">الاسم</th><th class="nm">الجهة</th><th>تلقائي</th><th>اللجنة</th><th>المجموع</th><th>المدة</th><th>الجائزة</th></tr></thead><tbody>${R.map(r => `<tr><td>${r.rank}</td><td class="nm">${esc(r.name)}</td><td class="nm">${esc(r.wlab)}</td><td>${r.auto}</td><td>${S._ctCalc.manN ? `${r.manual}${r.missing ? " ⏳" : ""} <span class="muted">(${r.judges})</span>` : "—"}</td><td><b>${r.total}</b> (${r.pct}%)</td><td>${Math.round((r.dur || 0) / 60)} د</td><td>${r.prize ? ctMoney(r.prize) : "—"}</td></tr>`).join("")}</tbody></table></div>
+    <button class="btn gold" id="ctPub" style="margin-top:10px" ${R.length ? "" : "disabled"}>اعتماد النتائج وإعلانها للجميع</button>${pend ? `<p class="muted" style="font-size:13px">فيه مشاركات ما اكتمل تحكيمها، والأفضل تنتظر اللجنة قبل الإعلان.</p>` : ""}</div>` : ""}`;
+  $("#ctB").onclick = () => { S._ctRes = null; S._ctCalc = null; render(); };
+  if ($("#ctPub")) $("#ctPub").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = pend ? "فيه تحكيم ناقص، متأكد تعلن؟" : "متأكد؟ تنعلن للجميع"; return; }
+    e.target.disabled = true; const now = new Date().toISOString(), b = writeBatch(db);
+    const results = R.map(r => ({key: `${r.who}__${r.pid}`, name: r.name, wlab: r.wlab, total: r.total, pct: r.pct, rank: r.rank, prize: r.prize, code: r.prize ? certCode() : ""}));
+    const tm = {}; R.forEach(r => { const t = tm[r.wlab] = tm[r.wlab] || {wlab: r.wlab, s: 0, n: 0}; t.s += r.pct; t.n++; });
+    const teams = Object.values(tm).map(t => ({wlab: t.wlab, n: t.n, avg: Math.round(t.s / t.n)})).sort((a, b) => b.avg - a.avg);
+    R.forEach(r => b.set(ref("contestSub/" + r.id), {auto: r.auto, manual: r.manual, total: r.total, rank: r.rank}, {merge: true}));
+    results.filter(r => r.code).forEach(r => b.set(ref("certs/" + r.code), {code: r.code, kind: "contest", name: r.name, dept: r.wlab, course: c.title, rank: r.rank, score: r.pct, date: today(), at: now}));
+    b.set(ref("contests/" + c.id), {status: "published", results, teams, publishedAt: now}, {merge: true});
+    try { await b.commit(); logAction("إعلان نتائج مسابقة", `${c.title} · الأول: ${(results[0] || {}).name || ""}`); toast("انعلنت النتائج للجميع"); S._ctRes = null; S._ctCalc = null; } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
+}
+async function ctCert(c, r){
+  await trLoadSigs(); const svg = await trQR(r.code);
+  printFrame("شهادة تميز · " + c.title, [{noHead: true, noFoot: true, cls: "certp", html: `<div class="c2">
+    <span class="cn tl">${CORNER}</span><span class="cn tr">${CORNER}</span><span class="cn bl">${CORNER}</span><span class="cn br">${CORNER}</span>
+    <img class="c2wm" src="${SITE()}logo-mark-t.png" alt="">
+    <header class="c2hd"><img src="${SITE()}logo-mark-t.png" alt=""><div><b>${INST_AR}</b><span>${INST_EN}</span></div></header>
+    <div class="c2title"><i></i><h1>شهادة تميز</h1><i></i></div>
+    <div class="c2en">CERTIFICATE OF EXCELLENCE · ${["FIRST", "SECOND", "THIRD"][r.rank - 1] || "TOP"} PLACE</div>
+    <p class="c2lead">يشهد ${INST_AR} بأن</p>
+    <div class="c2name">${esc(r.name)}</div>
+    <div class="c2num">${esc(r.wlab)}</div>
+    <p class="c2body">قد حقق/ت المركز ${["الأول", "الثاني", "الثالث"][r.rank - 1] || r.rank} في</p>
+    <div class="c2course">«${esc(c.title)}»</div>
+    <div class="c2facts"><span><small>المركز</small>${["🥇 الأول", "🥈 الثاني", "🥉 الثالث"][r.rank - 1] || r.rank}</span><span><small>الدرجة</small>${r.pct}%</span><span><small>الجائزة</small>${ctMoney(r.prize)}</span></div>
+    <p class="c2date">وأُصدرت هذه الشهادة بتاريخ ${esc(bothDates(String(c.publishedAt || "").slice(0, 10)))}</p>
+    <div class="c2sig"><div class="s"><span>لجنة التحكيم</span></div><div class="q">${svg}<small>للتحقق: ${esc(r.code)}</small></div><div class="s">${sgImg("director")}${stpImg()}<span>المدير التنفيذي</span></div></div>
+  </div>`}], true, "الإدارة العامة");
+}
+
 /* ---------- 📌 يومي: كل اللي ينتظر الموظف في مكان واحد، وكل سطر يفتح مكانه ---------- */
 const wdDaysBetween = (a, b) => { const x = String(a || "").slice(0, 10), y = String(b || "").slice(0, 10); if (!x || !y || y <= x) return 0; let n = 0; const d = new Date(x + "T12:00:00"); for (let i = 0; i < 400; i++) { d.setDate(d.getDate() + 1); const k = d.toISOString().slice(0, 10); if (k > y) break; if (wdIsWork(k)) n++; } return n; };
 const nOf = s => Number((String(s || "").match(/\((\d+)\)/) || [])[1] || 0);
@@ -12762,7 +13060,7 @@ function todayTab(el){
     <div class="card">${it.length ? `<div class="list">${it.map(x => `<button class="item" style="width:100%;text-align:start;cursor:pointer;gap:10px" data-dgo="${esc(x.tab)}"><span style="font-size:20px">${x.icon}</span><span class="grow">${esc(x.txt)}</span><span class="pill ${x.urgent ? "a" : "l"}">${x.n}</span></button>`).join("")}</div>`
       : `<div class="empty">ما فيه شي ينتظرك الحين 👌</div>`}</div>
     ${tm.length ? `<div class="card"><h3 style="margin-top:0">⏰ تذكير: بكرة</h3><div class="list">${tm.map(x => `<button class="item" style="width:100%;text-align:start;cursor:pointer" data-dgo="${esc(x.tab)}"><span class="grow">${esc(x.txt)}</span><span class="pill">${x.n}</span></button>`).join("")}</div></div>` : ""}
-    <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap">${FIND_APP() || FIND_STU() ? `<button class="btn sm" data-dgo="find">🔎 بحث</button>` : ""}<button class="btn sm" data-dgo="replies">💬 الردود الجاهزة</button><button class="btn sm" data-dgo="guide">📘 دليل القسم</button><button class="btn sm" data-dgo="train">🎓 التدريب${trainBadge()}</button><button class="btn sm" data-dgo="tasks">🗂 كل مهامي</button></div></div>`;
+    <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap">${FIND_APP() || FIND_STU() ? `<button class="btn sm" data-dgo="find">🔎 بحث</button>` : ""}<button class="btn sm" data-dgo="replies">💬 الردود الجاهزة</button><button class="btn sm" data-dgo="guide">📘 دليل القسم</button><button class="btn sm" data-dgo="train">🎓 التدريب${trainBadge()}</button><button class="btn sm ${ctBadge() ? "gold" : ""}" data-dgo="contest">🏆 المسابقات${ctBadge()}</button><button class="btn sm" data-dgo="tasks">🗂 كل مهامي</button></div></div>`;
   if (it.some(x => x.urgent) && S._dayToast !== T) { S._dayToast = T; toast(`عندك ${it.filter(x => x.urgent).reduce((a, x) => a + x.n, 0)} شي مستعجل اليوم`); }
   el.querySelectorAll("[data-dgo]").forEach(b => b.onclick = () => { S.aTab = b.dataset.dgo; render(); window.scrollTo(0, 0); });
 }
