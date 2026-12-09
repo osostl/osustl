@@ -336,7 +336,7 @@ async function startLecture(g, btn){
 }
 /* a student (or an observer) joins whatever is running */
 async function joinLecture(g, btn){
-  const myS = S.myNum ? stuShift(S.myNum) : "";
+  const myS = S.myNum && !isRemote(g) ? stuShift(S.myNum) : "";
   if (myS) { const now = nowHM(), ss = (g.sessions || []).filter(x => x.day === todayDay()), act = ss.find(x => addMin(x.from, -15) <= now && now <= x.to);
     if (act && act.shift && act.shift !== myS) { const mine = ss.find(x => x.shift === myS); return toast(mine ? `جدولك ${myS}: محاضرتك اليوم الساعة ${fmtTime(mine.from)}` : `جدولك ${myS}، وهذي محاضرة الفترة ${act.shift === "صباحي" ? "الصباحية" : "المسائية"}`); } }
   const d = MEET();
@@ -2862,7 +2862,9 @@ function renderStudentLogin(app){
 }
 
 /* ---------- shared: schedule ---------- */
-const sessionsFor = (g, gender, shift) => (g.sessions || []).filter(s => (!s.g || !gender || s.g === gender) && (!shift || !s.shift || s.shift === shift));
+/* the period (صباحي / مسائي) only splits in-person classes: a remote course shows to every student of the group whatever their period */
+const isRemote = g => /عن\s*بُ?عد/.test(String((g && g.mode) || ""));
+const sessionsFor = (g, gender, shift) => (g.sessions || []).filter(s => (!s.g || !gender || s.g === gender) && (!shift || !s.shift || s.shift === shift || isRemote(g)));
 // a student's period (صباحي / مسائي): set by academic affairs; empty = attends any period
 const stuShift = num => num ? ((S.students || {})[num] || {}).shift || (S.myStudent && S.myStudent.num === num ? S.myStudent.shift || "" : "") : "";
 const dayOfDate = ds => ({0: "الأحد", 1: "الاثنين", 2: "الثلاثاء", 3: "الأربعاء", 4: "الخميس"})[new Date(ds + "T12:00:00").getDay()];
@@ -4119,7 +4121,7 @@ function renderTrainer(app){
   const g = S.groups[S.tGroup];
   if (!S.unsubAtt) startAtt();
   const shs = attShifts(g, S.tDate), tsh = shs.length ? attShift(g, S.tDate) : "";
-  const st = (g.students || []).filter(s => !tsh || !stuShift(s.sid) || stuShift(s.sid) === tsh);
+  const st = (g.students || []).filter(s => !tsh || isRemote(g) || !stuShift(s.sid) || stuShift(s.sid) === tsh);
   const rec = (S.att && S.att.rec) || {};
   const c = {p:0,l:0,a:0,e:0,n:0}; st.forEach(s => { const r = rec[s.id]; if (r && r.st) c[r.st]++; else c.n++; });
   const head = `
@@ -4473,7 +4475,7 @@ const LEVEL_PILL = ["p", "l", "a", "a"];
    late = present, excused = not absent, unmarked in a recorded lecture = absent */
 function absStats(g, entryId, docs){
   let p = 0, l = 0, a = 0, e = 0;
-  const en = (g.students || []).find(x => x.id === entryId), sh = en ? stuShift(en.sid) : "";
+  const en = (g.students || []).find(x => x.id === entryId), sh = en && !isRemote(g) ? stuShift(en.sid) : "";
   if (sh) docs = docs.filter(d => (d.rec && d.rec[entryId]) || !Array.isArray(d.shifts) || d.shifts.includes(sh));
   docs.forEach(d => { const r = d.rec && d.rec[entryId]; if (!r || !r.st || r.st === "a") a++; else if (r.st === "p") p++; else if (r.st === "l") l++; else e++; });
   const held = docs.length, total = Number(g.totalSessions) || 0, base = total || held;
