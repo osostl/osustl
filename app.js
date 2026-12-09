@@ -11655,9 +11655,27 @@ const trIsHR = () => S.adminRole === "hr" || S.adminRole === "admin";
 const tsMs0 = t => t && t.toMillis ? t.toMillis() : t ? Date.parse(t) : 0;
 const trParse = t => String(t || "").split("\n").map(l => l.trim()).filter(Boolean).map(l => { const p = l.split("|").map(x => x.trim()).filter(Boolean); if (p.length < 3) return null; const o = p.slice(1); const k = o.findIndex(x => x.startsWith("*")); return k < 0 ? null : {q: p[0], o: o.map(x => x.replace(/^\*\s*/, "")), a: k}; }).filter(Boolean);
 const trShuf = (seed, n) => { let h = 2166136261; for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); const a = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; const j = h % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+/* المسارات الجاهزة تنضاف تلقائياً أول ما يدخل المدير التنفيذي (مرة لكل إصدار من بنك الدورات).
+   اللي تحذفه بنفسك ما يرجع إلا إذا انضاف للبنك إصدار جديد */
+const TRAIN_BANK_V = 1;
+async function trAutoSeed(){
+  if (S.adminRole !== "admin" || S._trSeeding || S._trSeeded) return; S._trSeeding = true;
+  try {
+    const m = await getDoc(ref("staffTrainKey/_seed")), v = m.exists() ? Number(m.data().v) || 0 : 0;
+    if (v >= TRAIN_BANK_V) { S._trSeeded = true; return; }
+    const OLD = ["حماية بيانات المتدربين", "التعامل مع شكوى متدرب", "استخدام البوابة يومياً"], old = (S.train || []).filter(c => OLD.includes(c.title) && !c.step);
+    if (old.length) { const b = writeBatch(db); old.forEach(c => { b.delete(ref("staffTrain/" + c.id)); b.delete(ref("staffTrainKey/" + c.id)); }); await b.commit(); }   // دورات النسخة الأولى: تحل محلها المسارات
+    const have = new Set((S.train || []).map(c => c.title)), miss = TRAIN_BANK.filter(b => !have.has(b.title));
+    for (let i = 0; i < miss.length; i += 100) { const b = writeBatch(db); miss.slice(i, i + 100).forEach(x => { const id = "tr-" + uid() + uid(), P = trParse(x.q);
+        b.set(ref("staffTrain/" + id), {title: x.title, body: x.body, link: "", aud: x.aud, step: x.step, minMin: x.min, lim: x.lim, pass: 80, task: x.task, qs: P.map(y => ({q: y.q, o: y.o})), at: new Date().toISOString(), done: {}});
+        b.set(ref("staffTrainKey/" + id), {a: P.map(y => y.a)}); }); await b.commit(); }
+    await setDoc(ref("staffTrainKey/_seed"), {v: TRAIN_BANK_V, at: new Date().toISOString(), added: miss.length});
+    S._trSeeded = true; if (miss.length) { logAction("إضافة مسارات التدريب تلقائياً", String(miss.length)); toast(`🎓 انضافت مسارات التدريب الجاهزة (${miss.length} دورة) لكل الأقسام والمدربين`); }
+  } catch (e) { console.error(e); } finally { S._trSeeding = false; }
+}
 function watchTrain(){
   if (S._trSub) return; S._trSub = true;
-  S.subs.push(onSnapshot(collection(db, "staffTrain"), snap => { S.train = snap.docs.map(d => ({id: d.id, ...d.data()})); afterTrain(); }, () => { S.train = []; }));
+  S.subs.push(onSnapshot(collection(db, "staffTrain"), snap => { S.train = snap.docs.map(d => ({id: d.id, ...d.data()})); if (!snap.metadata.fromCache) trAutoSeed(); afterTrain(); }, () => { S.train = []; }));
   const k = trMeK(), all = trIsHR() || RO();
   if (k || all) S.subs.push(onSnapshot(all ? collection(db, "staffTrainSub") : query(collection(db, "staffTrainSub"), where("who", "==", k)), snap => { S.trSubs = {}; snap.docs.forEach(d => S.trSubs[d.id] = {id: d.id, ...d.data({serverTimestamps: "estimate"})}); afterTrain(); }, () => { S.trSubs = {}; }));
   S.subs.push(() => { S._trSub = false; S.train = null; S.trSubs = null; });
@@ -11843,7 +11861,7 @@ function trAdminTab(el){
   const miss = TRAIN_BANK.filter(b => !C.some(c => c.title === b.title)), tf = S._trF || "all";
   const shown = C.filter(c => tf === "all" || (tf === "common" ? !(c.aud || []).length : (c.aud || []).includes(tf)));
   el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">🎓 مسارات التدريب الداخلي</h2>
-      ${ed ? "" : `<div class="row" style="gap:6px;flex-wrap:wrap">${miss.length ? `<button class="btn sm gold" id="trSeed">✨ إضافة المسارات الجاهزة (${miss.length} دورة)</button>` : ""}<button class="btn sm pri" id="trNew">➕ دورة جديدة</button><button class="btn sm" data-dgo="trapp">مراجعة الاختبارات${trAppBadge()}</button></div>`}</div>
+      ${ed ? "" : `<div class="row" style="gap:6px;flex-wrap:wrap">${miss.length ? `<button class="btn sm gold" id="trSeed">✨ إرجاع الدورات الجاهزة الناقصة (${miss.length})</button>` : ""}<button class="btn sm pri" id="trNew">➕ دورة جديدة</button><button class="btn sm" data-dgo="trapp">مراجعة الاختبارات${trAppBadge()}</button></div>`}</div>
     <p class="muted" style="margin:6px 0 0">لكل قسم مسار من 10 دورات متسلسلة: 1–4 مشتركة لكل الإدارات، و5–10 خاصة بالقسم، وللمدربين مسار كامل. كل دورة: مدة دراسة، واختبار مرة وحدة بوقت، وسؤال تطبيقي، واعتماد الموارد البشرية، وشهادة برمز تحقق. ومن يكمل العشر ينال شهادة المسار.</p>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "الكل"], ["common", "المشتركة"], ["trainers", "المدربين"], ...TR_DEPTS.map(k => [k, ROLES[k] || k])].map(([k, v]) => `<button class="btn sm ${tf === k ? "pri" : ""}" data-trf="${k}">${esc(v)}</button>`).join("")}</div></div>
   ${ed ? `<div class="card" style="border-right:4px solid var(--gold)"><h3 style="margin-top:0">${ed.id ? "تعديل دورة" : "دورة جديدة"}</h3>
@@ -11857,7 +11875,7 @@ function trAdminTab(el){
     <div class="row" style="gap:6px;margin-top:8px"><button class="btn pri sm" id="trS">حفظ</button><button class="btn sm" id="trC">إلغاء</button>${ed.id ? `<button class="btn sm danger" id="trD">حذف</button>` : ""}</div></div>` : ""}
   <div class="list">${shown.map(c => { const X = subs.filter(x => x.cid === c.id), ok = X.filter(x => x.status === "approved").length, lv = TR_LVL(Number(c.step) || 1);
     return `<div class="card" style="margin:0 0 8px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><div><span class="pill" style="background:${lv[1]};color:#fff">${esc(c.step || "?")}</span> <b>${esc(c.title)}</b> <span class="pill">${esc(audLab(c.aud))}</span><div class="muted" style="font-size:13px">${(c.qs || []).length} أسئلة · دراسة ${c.minMin || 20} د · اختبار ${c.lim || 10} د · نجاح ${c.pass || 80}%${c.task ? " · سؤال تطبيقي" : ""}</div></div>
-      <div class="row" style="gap:6px"><span class="pill p">${ok} معتمد</span>${X.length - ok ? `<span class="pill l">${X.length - ok} قيد التنفيذ</span>` : ""}<button class="btn sm" data-tre="${esc(c.id)}">تعديل</button></div></div></div>`; }).join("") || `<div class="card empty">ما فيه دورات هنا. ابدأ بالمسارات الجاهزة.</div>`}</div>
+      <div class="row" style="gap:6px"><span class="pill p">${ok} معتمد</span>${X.length - ok ? `<span class="pill l">${X.length - ok} قيد التنفيذ</span>` : ""}<button class="btn sm" data-tre="${esc(c.id)}">تعديل</button></div></div></div>`; }).join("") || `<div class="card empty">${S._trSeeding ? "جاري إضافة المسارات الجاهزة…" : "ما فيه دورات هنا."}</div>`}</div>
   ${trBoardHTML()}`;
   el.querySelectorAll("[data-dgo]").forEach(b => b.onclick = () => { S.aTab = b.dataset.dgo; render(); });
   el.querySelectorAll("[data-trf]").forEach(b => b.onclick = () => { S._trF = b.dataset.trf; render(); });
