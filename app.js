@@ -10830,8 +10830,16 @@ function guideTab(el){
 }
 
 /* ---- 🎓 تدريب الموظفين: الإدارة تنشر دورة قصيرة، والموظف يقرأها ويؤكد إتمامها، وتطلع له شهادة ---- */
-const trainBadge = () => { const me = S.adminRole; if (!S.train || me === "admin" || RO()) return ""; const n = S.train.filter(c => (!(c.aud || []).length || c.aud.includes(me)) && !(c.done || {})[me]).length; return n ? ` (${n})` : ""; };
+const trPass = d => !!d && d.pass !== false;   // older completions (before the quiz) count as passed
+const TR_MIN = 80;   // pass mark %
+/* questions: one per line, options after |, the right one starts with * */
+const trParse = t => String(t || "").split("\n").map(l => l.trim()).filter(Boolean).map(l => { const p = l.split("|").map(x => x.trim()).filter(Boolean); if (p.length < 3) return null; const o = p.slice(1); const k = o.findIndex(x => x.startsWith("*")); return k < 0 ? null : {q: p[0], o: o.map(x => x.replace(/^\*\s*/, "")), a: k}; }).filter(Boolean);
+const trainBadge = () => { const me = S.adminRole; if (!S.train || me === "admin" || RO()) return ""; const n = S.train.filter(c => (!(c.aud || []).length || c.aud.includes(me)) && !trPass((c.done || {})[me])).length; return n ? ` (${n})` : ""; };
 function watchTrain(){ if (S._trSub) return; S._trSub = true; S.subs.push(onSnapshot(collection(db, "staffTrain"), snap => { S.train = snap.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))); if (S.aTab === "train" && !busyEditing()) render(); }, () => { S.train = []; })); S.subs.push(() => { S._trSub = false; S.train = null; }); }
+const TRAIN_QZ = [
+  "يطلب منك شخص بيانات متدرب بالجوال ويقول إنه قريبه، وش تسوي؟ | ترسلها له لأنه قريبه | *تعتذر، وتعطيها للمتدرب نفسه أو ولي أمره المسجل، أو بصلاحية | ترسل صورة هويته عشان يتأكد\nوين ترسل كشف بيانات المتدربين؟ | في قروب الواتساب حق الموظفين | *ما ترسله، وتشاركه من البوابة لمن له صلاحية | على بريدك الشخصي\nاستخدمت جهاز مشترك ودخلت حساب القسم، وش تسوي بعدها؟ | تخليه مفتوح للي بعدك | *تسجّل خروج | تقفل الشاشة بس\nجهة خارجية تطلب بيانات متدربين، وش الإجراء؟ | يرسلها القسم مباشرة | *يمر الطلب على الإدارة العامة | يرفض بدون ما يبلّغ أحد",
+  "متدرب يشتكي وهو معصب، وش أول شي؟ | ترد عليه بنفس الأسلوب | *تسمع له بدون مقاطعة وتكتب شكواه | تحوله لقسم ثاني على طول\nالشكوى مو من اختصاصك، وش تسوي؟ | تقول له مو شغلي | *تحولها للقسم المختص بمهمة وتبلغه | تتجاهلها\nوعدت المتدرب برد، وش المطلوب؟ | ترد متى ما فضيت | *تحدد له موعد وتلتزم فيه | ما تحدد موعد عشان ما تلتزم\nوين تسجل الشكوى ونتيجتها؟ | في جوالك | *في البوابة | ما تحتاج تتسجل",
+  "وش أول صفحة تبدأ فيها يومك؟ | البريد | *«📌 يومي» | التقارير\nوين ترد على طلبات الطلاب؟ | من واتسابك الشخصي | *من مكانها في البوابة عشان ينحفظ السجل | بالاتصال فقط\nعندك رسالة تتكرر كل يوم، وش تستخدم؟ | تكتبها من جديد كل مرة | *«💬 الردود الجاهزة» | تنسخها من محادثة قديمة\nما تعرف خطوة في شغلك، وين ترجع؟ | تسأل أي أحد | *«📘 دليل القسم» | تتركها"];
 const TRAIN_SEED = [
   ["حماية بيانات المتدربين", "1. بيانات المتدرب (الهوية، الجوال، الدرجات، المالية) ما تنعطى لأحد غيره أو ولي أمره إلا بصلاحية.\n2. لا ترسل صور الهويات أو كشوف البيانات في قروبات الواتساب.\n3. لا تشارك كلمة مرور حساب القسم، وسجّل خروج إذا استخدمت جهاز مشترك.\n4. أي طلب بيانات من جهة خارجية يمر على الإدارة العامة.\n5. نظام حماية البيانات الشخصية يحمّل المعهد مسؤولية أي تسريب، والمخالفة تمس الموظف والمعهد."],
   ["التعامل مع شكوى متدرب", "1. اسمع للآخر بدون مقاطعة، واكتب الشكوى كما قالها.\n2. اعتذر عن الإزعاج حتى لو ما كان الخطأ منك، بدون ما تعترف بشي ما تعرفه.\n3. حدد له متى يوصله الرد، والتزم بالموعد.\n4. إذا الشكوى مو من اختصاصك: حوّلها للقسم المختص بمهمة، وبلّغ المتدرب.\n5. سجّل الشكوى ونتيجتها في البوابة."],
@@ -10839,33 +10847,62 @@ const TRAIN_SEED = [
 function trainTab(el){
   watchTrain(); if (!S.train) return el.innerHTML = `<div class="card muted">جاري التحميل…</div>`;
   const me = S.adminRole, isA = me === "admin", L = S.train.filter(c => isA || RO() || !(c.aud || []).length || c.aud.includes(me)), open = L.find(c => c.id === S._trO), ed = S._trEd;
-  const doneMe = c => (c.done || {})[me];
+  const doneMe = c => trPass((c.done || {})[me]) ? (c.done || {})[me] : null, triedMe = c => (c.done || {})[me];
   el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">🎓 تدريب الموظفين</h2>${isA && !ed ? `<div class="row" style="gap:6px">${!S.train.length ? `<button class="btn sm gold" id="trSeed">✨ إضافة 3 دورات جاهزة</button>` : ""}<button class="btn sm pri" id="trNew">➕ دورة جديدة</button></div>` : ""}</div>
     <p class="muted" style="margin:6px 0 0">دورات قصيرة داخلية. اقرأ الدورة، واكتب اسمك وأكّد إتمامها، وتطلع لك شهادة إتمام.</p></div>
   ${ed ? `<div class="card" style="border-right:4px solid var(--gold)"><label class="f">العنوان<input type="text" id="trT" maxlength="100" value="${esc(ed.title || "")}"></label>
     <label class="f" style="margin-top:6px">المحتوى<textarea id="trB" rows="10" maxlength="8000">${esc(ed.body || "")}</textarea></label>
+    <label class="f" style="margin-top:6px">أسئلة التقييم (سؤال في كل سطر، والخيارات بعد |، والإجابة الصحيحة قبلها *)<textarea id="trQ" rows="6" maxlength="6000" dir="rtl" placeholder="وين ترد على طلبات الطلاب؟ | من واتسابك الشخصي | *من البوابة | بالاتصال">${esc(ed.quiz || (ed.id ? TRAIN_QZ[TRAIN_SEED.findIndex(x => x[0] === ed.title)] || "" : ""))}</textarea></label>
+    <p class="muted" style="margin:4px 0">الموظف ما يقدر يأكد إتمام الدورة إلا إذا جاب ${TR_MIN}% أو أكثر. بدون أسئلة = يكفي يأكد إنه قرأها.</p>
     <label class="f" style="margin-top:6px">رابط (فيديو أو ملف، اختياري)<input type="url" id="trL" dir="ltr" value="${esc(ed.link || "")}"></label>
     <div style="margin-top:6px"><span class="muted">الأقسام (بدون اختيار = الكل):</span><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px">${Object.keys(GUIDE_SEED).map(k => `<label class="row" style="gap:4px"><input type="checkbox" data-tra="${k}" ${(ed.aud || []).includes(k) ? "checked" : ""}>${esc(ROLES[k] || k)}</label>`).join("")}</div></div>
     <div class="row" style="gap:6px;margin-top:8px"><button class="btn pri sm" id="trS">حفظ</button><button class="btn sm" id="trC">إلغاء</button>${ed.id ? `<button class="btn sm danger" id="trD">حذف</button>` : ""}</div></div>` : ""}
   <div class="list">${L.map(c => { const n = Object.keys(c.done || {}).length;
-    return `<div class="card" style="margin:0 0 8px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><div><b>${esc(c.title)}</b> ${doneMe(c) ? `<span class="pill p">أتممتها ✓</span>` : isA || RO() ? "" : `<span class="pill l">مطلوبة</span>`}${isA || RO() ? `<div class="muted" style="font-size:12px">أتمّها: ${n ? Object.keys(c.done).map(k => ROLES[k] || k).join("، ") : "ما أحد للحين"}</div>` : ""}</div>
+    return `<div class="card" style="margin:0 0 8px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><div><b>${esc(c.title)}</b> ${trParse(c.quiz).length ? `<span class="pill">${trParse(c.quiz).length} أسئلة</span> ` : ""}${doneMe(c) ? `<span class="pill p">أتممتها ✓${doneMe(c).score != null ? " · " + doneMe(c).score + "%" : ""}</span>` : isA || RO() ? "" : triedMe(c) ? `<span class="pill a">ما اجتزت التقييم (${triedMe(c).score}%)</span>` : `<span class="pill l">مطلوبة</span>`}
+        ${isA || RO() ? `<div class="muted" style="font-size:12px;line-height:1.8">${n ? Object.entries(c.done).map(([k, d]) => `${esc(ROLES[k] || k)}: ${trPass(d) ? "✓" : "✗"} ${esc(d.name || "")}${d.score != null ? ` · ${d.score}%` : " · بدون تقييم"}${d.tries > 1 ? ` · ${d.tries} محاولات` : ""}`).join("<br>") : "ما أحد أتمّها للحين"}</div>` : ""}</div>
       <div class="row" style="gap:6px"><button class="btn sm" data-tro="${esc(c.id)}">${open && open.id === c.id ? "إغلاق" : "فتح"}</button>${isA ? `<button class="btn sm" data-tre="${esc(c.id)}">تعديل</button>` : ""}</div></div>
       ${open && open.id === c.id ? `<div style="white-space:pre-wrap;line-height:1.9;margin-top:10px">${esc(c.body || "")}</div>${c.link ? `<a href="${esc(c.link)}" target="_blank" rel="noopener">فتح المادة المرفقة</a>` : ""}
-        ${isA || RO() ? "" : doneMe(c) ? `<div class="row" style="gap:6px;margin-top:10px"><button class="btn sm gold" data-trc="${esc(c.id)}">🏅 شهادة الإتمام</button></div>` : `<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><input type="text" id="trN-${esc(c.id)}" maxlength="80" placeholder="اسمك الكامل" class="grow"><button class="btn sm pri" data-trd="${esc(c.id)}">قرأتها وأتممتها</button></div>`}` : ""}</div>`; }).join("") || `<div class="card empty">ما فيه دورات للحين.</div>`}</div>`;
+        ${isA || RO() ? (trParse(c.quiz).length ? `<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">أسئلة التقييم (${trParse(c.quiz).length})</summary><ol>${trParse(c.quiz).map(x => `<li>${esc(x.q)} <span class="muted">← ${esc(x.o[x.a])}</span></li>`).join("")}</ol></details>` : "")
+          : doneMe(c) ? `<div class="row" style="gap:6px;margin-top:10px"><button class="btn sm gold" data-trc="${esc(c.id)}">🏅 شهادة الإتمام</button></div>`
+          : `${trParse(c.quiz).length ? `<div class="card" style="margin:12px 0 0;background:var(--soft,#f6f8f6)"><b>📝 تقييم الدورة</b> <span class="muted">(تحتاج ${TR_MIN}% أو أكثر)</span>${trParse(c.quiz).map((x, qi) => `<div style="margin-top:10px"><div><b>${qi + 1}.</b> ${esc(x.q)}</div>${x.o.map((o, oi) => `<label class="row" style="gap:6px;margin:4px 0;align-items:flex-start"><input type="radio" name="trq-${esc(c.id)}-${qi}" value="${oi}">${esc(o)}</label>`).join("")}</div>`).join("")}</div>` : ""}
+            <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><input type="text" id="trN-${esc(c.id)}" maxlength="80" placeholder="اسمك الكامل" class="grow" value="${esc((triedMe(c) || {}).name || "")}"><button class="btn sm pri" data-trd="${esc(c.id)}">${trParse(c.quiz).length ? "تسليم التقييم" : "قرأتها وأتممتها"}</button></div>`}` : ""}</div>`; }).join("") || `<div class="card empty">ما فيه دورات للحين.</div>`}</div>`;
   el.querySelectorAll("[data-tro]").forEach(b => b.onclick = () => { S._trO = S._trO === b.dataset.tro ? null : b.dataset.tro; render(); });
   el.querySelectorAll("[data-tre]").forEach(b => b.onclick = () => { S._trEd = {...S.train.find(c => c.id === b.dataset.tre)}; render(); });
   if ($("#trNew")) $("#trNew").onclick = () => { S._trEd = {}; render(); };
   if ($("#trC")) $("#trC").onclick = () => { S._trEd = null; render(); };
-  if ($("#trS")) $("#trS").onclick = async e => { const title = $("#trT").value.trim(), body = $("#trB").value.trim(); if (!title || body.length < 10) return toast("اكتب العنوان والمحتوى");
+  if ($("#trS")) $("#trS").onclick = async e => { const title = $("#trT").value.trim(), body = $("#trB").value.trim(), qz = $("#trQ").value.trim(); if (!title || body.length < 10) return toast("اكتب العنوان والمحتوى");
+    if (qz) { const bad = qz.split("\n").map(l => l.trim()).filter(Boolean).filter(l => !trParse(l).length); if (bad.length) return toast(`فيه ${bad.length} سؤال صيغته غلط: لازم خيارين على الأقل بعد | وواحد منهم يبدأ بـ *`); }
     e.target.disabled = true; const id = ed.id || "tr-" + uid() + uid();
-    try { await setDoc(ref("staffTrain/" + id), {title: title.slice(0, 100), body: body.slice(0, 8000), link: $("#trL").value.trim().slice(0, 400), aud: [...el.querySelectorAll("[data-tra]:checked")].map(x => x.dataset.tra), at: ed.at || new Date().toISOString(), done: ed.done || {}}); S._trEd = null; toast("انحفظ"); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
+    try { await setDoc(ref("staffTrain/" + id), {title: title.slice(0, 100), body: body.slice(0, 8000), quiz: $("#trQ").value.trim().slice(0, 6000), link: $("#trL").value.trim().slice(0, 400), aud: [...el.querySelectorAll("[data-tra]:checked")].map(x => x.dataset.tra), at: ed.at || new Date().toISOString(), done: ed.done || {}}); S._trEd = null; toast("انحفظ"); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
   if ($("#trD")) $("#trD").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "متأكد؟"; return; } try { await deleteDoc(ref("staffTrain/" + ed.id)); S._trEd = null; } catch (x) { handleWriteErr(x); } };
-  if ($("#trSeed")) $("#trSeed").onclick = async e => { e.target.disabled = true; try { const b = writeBatch(db); TRAIN_SEED.forEach(([t, x]) => b.set(ref("staffTrain/tr-" + uid() + uid()), {title: t, body: x, link: "", aud: [], at: new Date().toISOString(), done: {}})); await b.commit(); toast("انضافت"); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
+  if ($("#trSeed")) $("#trSeed").onclick = async e => { e.target.disabled = true; try { const b = writeBatch(db); TRAIN_SEED.forEach(([t, x], i) => b.set(ref("staffTrain/tr-" + uid() + uid()), {title: t, body: x, quiz: TRAIN_QZ[i] || "", link: "", aud: [], at: new Date().toISOString(), done: {}})); await b.commit(); toast("انضافت"); } catch (x) { e.target.disabled = false; handleWriteErr(x); } };
   el.querySelectorAll("[data-trd]").forEach(b => b.onclick = async () => { const c = S.train.find(x => x.id === b.dataset.trd), name = ($("#trN-" + c.id).value || "").trim(); if (name.split(/\s+/).length < 2) return toast("اكتب اسمك الكامل");
-    b.disabled = true; try { await setDoc(ref("staffTrain/" + c.id), {done: {[me]: {name: name.slice(0, 80), at: new Date().toISOString()}}}, {merge: true}); logAction("إتمام دورة تدريب داخلي", `${c.title} · ${name}`); toast("مبروك، أتممت الدورة"); } catch (x) { b.disabled = false; handleWriteErr(x); } });
+    const Q = trParse(c.quiz), ans = Q.map((x, qi) => { const r = el.querySelector(`[name="trq-${c.id}-${qi}"]:checked`); return r ? Number(r.value) : -1; });
+    if (ans.some(a => a < 0)) return toast("جاوب على كل الأسئلة");
+    const score = Q.length ? Math.round(ans.filter((a, qi) => a === Q[qi].a).length / Q.length * 100) : null, pass = score == null || score >= TR_MIN, tries = (Number((triedMe(c) || {}).tries) || 0) + 1;
+    b.disabled = true;
+    try { await setDoc(ref("staffTrain/" + c.id), {done: {[me]: {name: name.slice(0, 80), at: new Date().toISOString(), score, tries, pass}}}, {merge: true});
+      logAction(pass ? "إتمام دورة تدريب داخلي" : "محاولة تقييم دورة لم تجتز", `${c.title} · ${name}${score != null ? " · " + score + "%" : ""}`);
+      toast(pass ? `مبروك، أتممت الدورة${score != null ? ` بنتيجة ${score}%` : ""}` : `نتيجتك ${score}%، تحتاج ${TR_MIN}%. راجع الدورة وحاول مرة ثانية`); }
+    catch (x) { b.disabled = false; handleWriteErr(x); } });
   el.querySelectorAll("[data-trc]").forEach(b => b.onclick = async () => { const c = S.train.find(x => x.id === b.dataset.trc), d = (c.done || {})[me] || {};
     await Promise.all([["public/stamp", x => { S.stamp = x; }], ["sigs/director", x => { S.sigs.director = x; }]].filter(([p]) => p === "public/stamp" ? S.stamp === undefined : (S.sigs || {}).director === undefined).map(([p, set]) => getDoc(ref(p)).then(x => set(x.exists() ? x.data().img || "" : "")).catch(() => set(""))));
-    printFrame("شهادة إتمام · " + c.title, [{html: `<div style="text-align:center;padding:30px 10px"><h1 style="font-size:30px">شهادة إتمام تدريب داخلي</h1><p style="font-size:16px;margin-top:30px">يشهد ${INST_AR} بأن الموظف/ـة</p><p style="font-size:24px;font-weight:700;margin:14px 0">${esc(d.name || "")}</p><p style="font-size:16px">في ${esc(ROLES[me] || me)}، أتمّ الدورة الداخلية</p><p style="font-size:20px;font-weight:700;margin:14px 0">«${esc(c.title)}»</p><p>بتاريخ ${esc(bothDates(String(d.at || "").slice(0, 10)))}</p></div><div class="sig" style="margin-top:40px">${sigSlot("", "")}${sigSlot("المدير التنفيذي", "director", true)}</div>`}], true, "الإدارة العامة"); });
+    const no = "TR-" + String(c.id).slice(-5).toUpperCase() + "-" + me.slice(0, 3).toUpperCase();
+    printFrame("شهادة إتمام · " + c.title, [{noHead: true, noFoot: true, cls: "certp", html: `<div class="c2">
+      <span class="cn tl">${CORNER}</span><span class="cn tr">${CORNER}</span><span class="cn bl">${CORNER}</span><span class="cn br">${CORNER}</span>
+      <img class="c2wm" src="${SITE()}logo-mark-t.png" alt="">
+      <header class="c2hd"><img src="${SITE()}logo-mark-t.png" alt=""><div><b>${INST_AR}</b><span>${INST_EN}</span></div></header>
+      <div class="c2title"><i></i><h1>شهادة إتمام</h1><i></i></div>
+      <div class="c2en">CERTIFICATE OF COMPLETION · STAFF TRAINING</div>
+      <p class="c2lead">يشهد ${INST_AR} بأن الموظف/ـة</p>
+      <div class="c2name">${esc(d.name || "")}</div>
+      <div class="c2num">${esc(ROLES[me] || me)}</div>
+      <p class="c2body">قد أتمّ/ت برنامج التدريب الداخلي للموظفين</p>
+      <div class="c2course">«${esc(c.title)}»</div>
+      <div class="c2facts"><span><small>نوع التدريب</small>تدريب داخلي للموظفين</span>${d.score != null ? `<span><small>نتيجة التقييم</small>${d.score}%</span>` : ""}<span><small>رقم الشهادة</small><b dir="ltr">${no}</b></span></div>
+      <p class="c2date">وأُصدرت هذه الشهادة بتاريخ ${esc(bothDates(String(d.at || "").slice(0, 10)))}</p>
+      <div class="c2sig"><div class="s"><span>الموارد البشرية</span></div><div class="q"></div><div class="s">${sgImg("director")}${stpImg()}<span>المدير التنفيذي</span></div></div>
+    </div>`}], true, "الإدارة العامة"); logAction("طباعة شهادة تدريب داخلي", `${c.title} · ${d.name || ""}`); });
 }
 
 /* ---------- 📌 يومي: كل اللي ينتظر الموظف في مكان واحد، وكل سطر يفتح مكانه ---------- */
