@@ -12416,11 +12416,14 @@ const trAppBadge = () => { const n = Object.values(S.trSubs || {}).filter(x => x
 /* لوحة الإنجاز: من جمع شهادات أكثر (من سجل الاعتماد في كل دورة) */
 function trBoard(){
   const by = {};
-  (S.train || []).forEach(c => Object.entries(c.done || {}).forEach(([key, d]) => { const [who] = key.split("__"); const b = by[key] = by[key] || {key, who, name: d.name || "", wlab: d.wlab || "", n: 0, last: ""}; b.n++; if (String(d.at || "") > b.last) b.last = String(d.at || ""); }));
-  return Object.values(by).map(b => ({...b, of: trTrack(b.who).length || 10})).sort((a, b) => b.n - a.n || a.last.localeCompare(b.last));
+  (S.train || []).forEach(c => Object.entries(c.done || {}).forEach(([key, d]) => { const [who] = key.split("__"); const b = by[key] = by[key] || {key, who, name: d.name || "", wlab: d.wlab || "", n: 0, sum: 0, last: ""}; b.n++; b.sum += Math.max(0, Math.min(100, Number(d.score) || 0)); if (String(d.at || "") > b.last) b.last = String(d.at || ""); }));
+  /* النسبة التراكمية من 100٪: مجموع درجات الاختبارات المعتمدة ÷ عدد دورات المسار. نفس النسبة = نفس المركز */
+  const L = Object.values(by).map(b => { const of = trTrack(b.who).length || 10; return {...b, of, pct: Math.round(b.sum / of * 10) / 10}; }).sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name, "ar"));
+  let rk = 0, prev = null; L.forEach(b => { if (b.pct !== prev) { rk++; prev = b.pct; } b.rank = rk; });
+  return L;
 }
-const trBoardHTML = (limit) => { const B = trBoard().slice(0, limit || 50); return `<div class="card"><h3 style="margin-top:0">🏅 لوحة الإنجاز</h3><p class="muted" style="margin:0 0 8px">عدد الشهادات المعتمدة لكل موظف ومدرب. اللي يكمل العشر ينال شهادة إتمام المسار.</p>
-  ${B.length ? `<div class="tbl"><table><thead><tr><th>#</th><th class="nm">الاسم</th><th class="nm">القسم</th><th>الشهادات</th></tr></thead><tbody>${B.map((b, i) => `<tr><td>${i + 1}</td><td class="nm">${esc(b.name)}</td><td class="nm">${esc(b.wlab)}</td><td><b>${b.n}</b> / ${b.of}${b.n >= b.of ? " 🏆" : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">ما أحد حصل على شهادة للحين. كن الأول!</div>`}</div>`; };
+const trBoardHTML = (limit) => { const B = trBoard().slice(0, limit || 50); return `<div class="card"><h3 style="margin-top:0">🏅 لوحة الإنجاز</h3><p class="muted" style="margin:0 0 8px">الترتيب بالنسبة الإجمالية من 100٪: كل اختبار معتمد يضيف درجته، والنسبة تكتمل لما تخلص دورات المسار كلها. اللي نسبتهم متساوية يشتركون في نفس المركز.</p>
+  ${B.length ? `<div class="tbl"><table><thead><tr><th>المركز</th><th class="nm">الاسم</th><th class="nm">القسم</th><th>الشهادات</th><th>النسبة الإجمالية</th></tr></thead><tbody>${B.map(b => `<tr><td><b>${["", "🥇 ", "🥈 ", "🥉 "][b.rank] || ""}${b.rank}</b></td><td class="nm">${esc(b.name)}</td><td class="nm">${esc(b.wlab)}</td><td>${b.n} / ${b.of}${b.n >= b.of ? " 🏆" : ""}</td><td><b>${b.pct}%</b><div style="height:5px;border-radius:3px;background:var(--line,#e5e5e5);margin-top:3px;min-width:70px"><div style="height:5px;border-radius:3px;background:#1F5136;width:${Math.min(100, b.pct)}%"></div></div></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">ما أحد حصل على شهادة للحين. كن الأول!</div>`}</div>`; };
 
 /* الموظف أو المدرب: مساره */
 function trainTab(el){
