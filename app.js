@@ -3141,7 +3141,16 @@ function bindExamResults(g){
     } catch (x) { handleWriteErr(x); } finally { ev.target.disabled = false; }
   };
   if ($("#exOut")) $("#exOut").onclick = async () => {
-    try { await setDoc(ref("exams/" + e.id), {resultsOut: !e.resultsOut}, {merge: true}); if (!e.resultsOut) notify("examres", e.id); toast(e.resultsOut ? "النتائج انخفت" : "النتائج ظاهرة للطلاب الحين"); }
+    if (!e.resultsOut && !key) return toast("انتظر شوي، الإجابات تتحمّل");
+    try { let left = 0;
+      if (!e.resultsOut) { /* إظهار النتائج يصحح الاختيارات تلقائياً لكل اللي سلّموا، ويحفظ درجات المقالي المكتوبة */
+        const b = writeBatch(db); let n = 0;
+        (S.exSubs && S.exSubs.list || []).forEach(s => { const m = {...(s.es || {})}; const auto = exAuto(e, key, s.ans); const essayDone = es.every(q => m[q.id] !== undefined && m[q.id] !== null); if (!essayDone) left++;
+          b.set(ref("examSubs/" + s.id), {auto, score: auto + es.reduce((a, q) => a + (Number(m[q.id]) || 0), 0), graded: essayDone, gradedAt: new Date().toISOString()}, {merge: true}); n++; });
+        b.set(ref("exams/" + e.id), {resultsOut: true, memberNums: [...new Set([...(e.memberNums || []), ...((g.memberNums) || [])])]}, {merge: true});
+        await b.commit(); notify("examres", e.id);
+      } else await setDoc(ref("exams/" + e.id), {resultsOut: false}, {merge: true});
+      toast(e.resultsOut ? "النتائج انخفت" : left ? `النتائج ظاهرة · ${left} طالب أسئلتهم المقالية ما تصححت، نتيجتهم تطلع «تحت التصحيح» لين تصححها وتضغط حفظ` : "النتائج ظاهرة للطلاب الحين"); }
     catch (x) { handleWriteErr(x); }
   };
   if ($("#exXls")) $("#exXls").onclick = () => {
@@ -7761,8 +7770,9 @@ function bizCalc(k){
   const covered = inst > 0 ? Math.floor(paid / inst + 1e-9) : 0;
   const next = !closed && rem > 0 && first && covered < n ? bizAddM(first, covered) : null;
   const nextAmt = next ? Math.min(inst * (covered + 1), total) - paid : 0;
-  const status = closed || rem <= 0 ? "done" : late > 0 ? "late" : "ok";
-  return {cancelled: !!k.cancelled, paid, total, inst, n, due, rem, late, lateN: inst > 0 ? Math.ceil(late / inst - 1e-9) : 0, next, nextAmt, status, soon: status === "ok" && next && (next - T) / 864e5 <= 7};
+  const gd = bizD(k.grace), grace = !closed && rem > 0 && gd && gd >= T ? k.grace : "";
+  const status = closed || rem <= 0 ? "done" : late > 0 && !grace ? "late" : "ok";
+  return {grace, lateHeld: grace ? late : 0, cancelled: !!k.cancelled, paid, total, inst, n, due, rem, late: grace ? 0 : late, lateN: inst > 0 ? Math.ceil(late / inst - 1e-9) : 0, next, nextAmt, status, soon: status === "ok" && next && (next - T) / 864e5 <= 7};
 }
 function bizSum(c){
   const ks = (S.biz.contracts || []).filter(k => k.clientId === c.id).map(k => ({k, r: bizCalc(k)}));
@@ -7780,7 +7790,7 @@ function bizTab(el){
   const ym = bizIso(new Date()).slice(0, 7), cIds = new Set(clients.map(c => c.id)), kIds = new Set(B.contracts.filter(k => cIds.has(k.clientId)).map(k => k.id));
   const month = B.pays.filter(p => kIds.has(p.contractId) && String(p.date || "").startsWith(ym)).reduce((a, p) => a + (+p.amount || 0), 0);
   let L = sums.filter(x => !F.st || (F.st === "sued" ? x.s.sued : F.st === "soon" ? x.s.status === "ok" && x.s.soon : x.s.status === F.st));
-  if (F.q) L = L.filter(x => norm(`${x.c.name} ${x.c.phone || ""} ${x.s.ks.map(y => y.k.no).join(" ")}`).includes(norm(F.q)));
+  if (F.q) L = L.filter(x => norm(`${x.c.name} ${x.c.phone || ""} ${x.c.phone2 || ""} ${x.c.phone3 || ""} ${x.s.ks.map(y => y.k.no).join(" ")}`).includes(norm(F.q)));
   const rank = {late: 0, ok: 1, none: 2, done: 3};
   L.sort((a, b) => rank[a.s.status] - rank[b.s.status] || b.s.late - a.s.late || b.s.rem - a.s.rem || String(a.c.name).localeCompare(String(b.c.name), "ar"));
   const chip = (k, v, cur, key) => `<button class="btn sm ${cur === k ? "pri" : ""}" data-${key}="${esc(k)}">${esc(v)}</button>`;
@@ -7793,7 +7803,7 @@ function bizTab(el){
       <input type="text" id="bzQ" class="grow" placeholder="ابحث بالاسم أو الجوال أو رقم العقد" value="${esc(F.q)}"></div></div>
   ${B.contracts.length ? bizSummary() : ""}
   <div class="list">${L.map(({c, s}) => { const [pl, pc] = BIZ_P[s.status === "ok" && s.soon ? "soon" : s.status];
-    return `<div class="item" style="cursor:pointer;flex-wrap:wrap;gap:6px" data-bzo="${esc(c.id)}"><div class="grow"><div class="t">${esc(c.name)} <span class="pill ${pc}">${pl}</span>${s.sued ? ` <span class="pill a">⚖️ مشتكى عليه</span>` : ""}</div>
+    return `<div class="item" style="cursor:pointer;flex-wrap:wrap;gap:6px" data-bzo="${esc(c.id)}"><div class="grow"><div class="t">${esc(c.name)} <span class="pill ${pc}">${pl}</span>${s.sued ? ` <span class="pill a">⚖️ مشتكى عليه</span>` : ""}${s.ks.some(x => x.r.grace) ? ` <span class="pill e">⏸ مهلة</span>` : ""}</div>
       <div class="muted">${esc([...new Set([c.unitId, ...s.ks.map(x => bizKU(x.k))])].map(unitName).filter(Boolean).join(" + ") || "بدون نشاط")} · ${s.ks.length > 1 ? s.ks.length + " عقود (" + s.active + " نشط)" : s.active + " عقد نشط"}${c.phone ? " · " + esc(c.phone) : ""}</div></div>
       <div style="text-align:left;min-width:120px"><div class="t" style="color:${s.late ? "var(--abs)" : "inherit"}">${s.late ? "متأخر " + bizM(s.late) : "متبقي " + bizM(s.rem)}</div><div class="muted">${s.late ? "متبقي " + bizM(s.rem) : "مسدد " + bizM(s.paid)}</div></div></div>`; }).join("")
     || `<div class="card empty">${B.clients.length ? "ما فيه نتائج" : B.units.length ? "ما فيه عملاء للحين. اضغط «+ عميل»." : "ابدأ بإضافة نشاطك الأول من «+ نشاط»، بعدها أضف العملاء."}</div>`}</div>`;
@@ -7832,7 +7842,7 @@ function bizClient(id, keep){
   const msg = s.late > 0 ? `السلام عليكم ${c.name}، نذكّرك بوجود مبلغ متأخر قدره ${Math.round(s.late).toLocaleString("en-US")} ريال. نأمل السداد في أقرب وقت، وشكراً لك.` : `السلام عليكم ${c.name}، نذكّرك بموعد القسط القادم، وشكراً لك.`;
   const scroll = keep ? $("#modalBox").scrollTop : 0;
   $("#modalBox").innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(c.name)}</h2><button class="btn sm" id="bzx">إغلاق</button></div>
-    <div class="muted">${esc(unit)}${c.phone ? " · " + esc(c.phone) : ""}</div>
+    <div class="muted">${esc(unit)}${[c.phone, c.phone2, c.phone3].filter(Boolean).map(x => " · " + esc(x)).join("")}</div>
     ${s.ks.length ? `<div class="notice" style="margin-top:6px">📁 سجل العميل: أخذ <b>${s.ks.length}</b> ${s.ks.length === 1 ? "مرة" : "مرات"} · سدّد بالكامل <b>${nDone}</b> · نشط <b>${s.active}</b> · مجموع ما أخذ ${bizM(s.ks.reduce((a, x) => a + (+x.k.capital || 0), 0))} · مجموع ما سدد ${bizM(s.paid)}${s.ks.some(x => x.r.status === "late") ? " · ⚠️ عنده تأخير" : nDone && !s.late ? " · ✓ سجله نظيف" : ""}</div>` : ""}
     <div class="stats">${[[bizM(s.late), "المتأخر"], [bizM(s.rem), "المتبقي"], [bizM(s.paid), "المسدد"]].map(([n, l]) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("")}</div>
     ${c.note ? `<div class="notice">${esc(c.note)}</div>` : ""}
@@ -7844,7 +7854,7 @@ function bizClient(id, keep){
         <div style="height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:8px 0"><div style="height:100%;width:${pct}%;background:var(--ok)"></div></div>
         <div class="muted" style="line-height:1.9">إجمالي السداد <b>${r.total ? bizM(r.total) : "—"}</b> · المسدد <b>${bizM(r.paid)}</b> · المتبقي <b>${bizM(r.rem)}</b>${r.late ? ` · المتأخر <b style="color:var(--abs)">${bizM(r.late)}</b>` : ""}<br>
           القسط <b>${r.inst ? bizM(r.inst) : "—"}${r.n > 1 ? " × " + r.n : ""}</b> · ${r.late ? "أقدم قسط غير مسدد" : "القسط القادم"} <b>${r.next ? bizShow(bizIso(r.next)) + " · " + bizM(r.nextAmt) : "—"}</b><br>
-          رأس المال <b>${k.capital ? bizM(k.capital) : "—"}</b> · تاريخ العقد <b>${bizShow(k.date)}</b> · أول قسط <b>${bizShow(k.first)}</b>${k.guarantee ? ` · الضمان <b>${esc(k.guarantee)}</b>` : ""}</div>
+          رأس المال <b>${k.capital ? bizM(k.capital) : "—"}</b> · تاريخ العقد <b>${bizShow(k.date)}</b> · أول قسط <b>${bizShow(k.first)}</b>${k.guarantee ? ` · الضمان <b>${esc(k.guarantee)}</b>` : ""}${k.partner ? ` · الشريك <b>${esc(k.partner)}${k.partnerPct != null ? " " + k.partnerPct + "٪" : ""}</b>` : ""}${k.grace ? ` · <span class="pill ${bizD(k.grace) >= new Date(new Date().toDateString()) ? "e" : ""}">⏸ مهلة حتى ${bizShow(k.grace)}</span>` : ""}</div>
         ${k.stage ? `<span class="pill a" style="margin-top:6px">⚖️ ${esc(k.stage)}</span>` : ""}${(k.files || []).length ? `<div class="row" style="gap:4px;flex-wrap:wrap;margin-top:6px">${k.files.map(f => `<button class="btn sm" data-bzfo="${esc(f.id)}">📎 ${esc(f.name)}</button>`).join("")}</div>` : ""}
         ${k.note ? `<div class="notice" style="margin-top:6px">${esc(k.note)}</div>` : ""}
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${k.closed || k.cancelled ? "" : `<button class="btn sm pri" data-bzp="${esc(k.id)}">+ دفعة</button>`}<button class="btn sm" data-bzk="${esc(k.id)}">✏️ تعديل العقد</button><button class="btn sm ${k.cancelled ? "" : "danger"}" data-bzx="${esc(k.id)}">${k.cancelled ? "↩️ إرجاع العقد" : "🚫 إلغاء العقد"}</button><button class="btn sm" data-bzst="${esc(k.id)}">📄 كشف حساب</button>${r.late ? `<button class="btn sm" data-bzdm="${esc(k.id)}">✉️ خطاب مطالبة</button>` : ""}<label class="btn sm" style="cursor:pointer">📎 إرفاق<input type="file" data-bzfa="${esc(k.id)}" accept="image/*,application/pdf" multiple hidden></label><button class="btn sm" data-bzt="${esc(k.id)}">${k.closed ? "إعادة فتح" : "إقفال العقد"}</button></div>
@@ -7891,8 +7901,9 @@ function bizClientForm(c){
   const B = S.biz, uSel = c ? c.unitId : (S._bf && S._bf.u) || (B.units[0] || {}).id;
   const body = `<label class="f">النشاط<select id="bcU">${B.units.map(u => `<option value="${esc(u.id)}" ${u.id === uSel ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select></label>
     <div class="row"><label class="f grow">الاسم<input type="text" id="bcN" maxlength="80" value="${esc(c ? c.name : "")}"></label><label class="f grow">الجوال<input type="tel" id="bcP" dir="ltr" value="${esc(c ? c.phone || "" : "")}"></label></div>
+    <div class="row"><label class="f grow">جوال 2<input type="tel" id="bcP2" dir="ltr" value="${esc(c ? c.phone2 || "" : "")}"></label><label class="f grow">جوال 3<input type="tel" id="bcP3" dir="ltr" value="${esc(c ? c.phone3 || "" : "")}"></label></div>
     <label class="f">ملاحظة<textarea id="bcT" style="min-height:60px">${esc(c ? c.note || "" : "")}</textarea></label>`;
-  const save = async () => { const d = {unitId: bzv("bcU"), name: bzv("bcN"), phone: bzv("bcP"), note: bzv("bcT").slice(0, 1000)};
+  const save = async () => { const d = {unitId: bzv("bcU"), name: bzv("bcN"), phone: bzv("bcP"), phone2: bzv("bcP2"), phone3: bzv("bcP3"), note: bzv("bcT").slice(0, 1000)};
     if (c) await setDoc(ref("biz_clients/" + c.id), d, {merge: true}); else { const r = await addDoc(collection(db, "biz_clients"), {...d, createdAt: new Date().toISOString()}); S._bizNew = r.id; } };
   save.check = () => bzv("bcN") ? "" : "اكتب اسم العميل";
   const back = () => { const id = c ? c.id : S._bizNew; S._bizNew = null; bzBack(id)(); };
@@ -7905,9 +7916,11 @@ function bizContractForm(clientId, k){
     <div class="row"><label class="f grow">رأس المال<input type="text" inputmode="decimal" id="bkC" value="${esc(k && k.capital != null ? k.capital : "")}"></label><label class="f grow">إجمالي السداد<input type="text" inputmode="decimal" id="bkT" value="${esc(k && k.total != null ? k.total : "")}"></label></div>
     <div class="row"><label class="f grow">القسط الشهري (فاضي = دفعة واحدة)<input type="text" inputmode="decimal" id="bkI" value="${esc(k && k.inst != null ? k.inst : "")}"></label><label class="f grow">أول قسط (اعتباراً من)<input type="date" id="bkF" value="${esc(k ? k.first || "" : "")}"></label></div>
     <label class="f">الضمان<select id="bkG">${["", "سند لأمر", "شيك", "سند لأمر + شيك", "بدون"].map(o => `<option ${k && k.guarantee === o ? "selected" : ""} value="${o}">${o || "—"}</option>`).join("")}</select></label>
+    <div class="row"><label class="f grow">الشريك<input type="text" id="bkPn" maxlength="60" value="${esc(k ? k.partner || "" : "")}" placeholder="اسم الشريك (اختياري)"></label><label class="f" style="width:120px">نسبته ٪<input type="text" inputmode="decimal" id="bkPp" value="${esc(k && k.partnerPct != null ? k.partnerPct : "")}"></label></div>
+    <label class="f">مهلة حتى (العميل ما ينحسب متأخر لين هالتاريخ)<input type="date" id="bkH" value="${esc(k ? k.grace || "" : "")}"></label>
     <label class="f">مرحلة التحصيل<select id="bkS">${BIZ_STAGE.map(o => `<option ${k && k.stage === o ? "selected" : ""} value="${o}">${o || "عادي"}</option>`).join("")}</select></label>
     <label class="f">ملاحظة<textarea id="bkM" style="min-height:60px">${esc(k ? k.note || "" : "")}</textarea></label>`;
-  const save = async () => { const d = {clientId, unitId: bzv("bkU"), no: bzv("bkN"), date: bzv("bkD"), capital: bzn("bkC"), total: bzn("bkT"), inst: bzn("bkI"), first: bzv("bkF"), guarantee: bzv("bkG"), stage: bzv("bkS"), note: bzv("bkM").slice(0, 1000)};
+  const save = async () => { const d = {clientId, unitId: bzv("bkU"), no: bzv("bkN"), date: bzv("bkD"), capital: bzn("bkC"), total: bzn("bkT"), inst: bzn("bkI"), first: bzv("bkF"), guarantee: bzv("bkG"), stage: bzv("bkS"), partner: bzv("bkPn"), partnerPct: bzn("bkPp"), grace: bzv("bkH"), note: bzv("bkM").slice(0, 1000)};
     if (k) await setDoc(ref("biz_contracts/" + k.id), d, {merge: true}); else await addDoc(collection(db, "biz_contracts"), {...d, closed: false, createdAt: new Date().toISOString()}); };
   save.check = () => !(bzn("bkT") > 0) ? "اكتب إجمالي السداد" : !bzv("bkF") ? "حدد تاريخ أول قسط" : bzn("bkI") !== null && !(bzn("bkI") > 0) ? "القسط لازم يكون رقم" : "";
   const kp = k ? B.pays.filter(p => p.contractId === k.id) : [];
@@ -8084,6 +8097,13 @@ async function bizImport(file){
     if (!c) { const d = await addDoc(collection(db, "biz_clients"), {unitId: u.id, name: cn, phone: String(r["الجوال"] || "").trim(), note: "", createdAt: new Date().toISOString()}); c = {id: d.id, unitId: u.id, name: cn}; clients.push(c); nc++; }
     const no = String(r["رقم العقد"] || "").trim(), tot = num(r["إجمالي السداد"]); if (!(tot > 0)) continue;
     const same = clients.filter(x => norm(x.name) === norm(cn)).map(x => x.id), ex = contracts.find(x => same.includes(x.clientId) && (no ? x.no === no : +x.total === tot)), st = String(r["مرحلة التحصيل"] || "").trim();
+    { const cu = {}, has = h => Object.prototype.hasOwnProperty.call(r, h), ph = h => String(r[h] ?? "").trim();
+      if (has("جوال 2") && ph("جوال 2") !== (c.phone2 || "")) cu.phone2 = ph("جوال 2"); if (has("جوال 3") && ph("جوال 3") !== (c.phone3 || "")) cu.phone3 = ph("جوال 3");
+      if (ph("الجوال") && ph("الجوال") !== (c.phone || "")) cu.phone = ph("الجوال");
+      if (Object.keys(cu).length) { await setDoc(ref("biz_clients/" + c.id), cu, {merge: true}); Object.assign(c, cu); } }
+    if (ex && Object.prototype.hasOwnProperty.call(r, "مهلة حتى")) { const ku = {}, pn = String(r["الشريك"] ?? "").trim(), pp = num(r["نسبة الشريك %"]), gr = day(r["مهلة حتى"]);
+      if (pn !== (ex.partner || "")) ku.partner = pn; if (pp !== (ex.partnerPct ?? null)) ku.partnerPct = pp; if (gr !== (ex.grace || "")) ku.grace = gr;
+      if (Object.keys(ku).length) { await setDoc(ref("biz_contracts/" + ex.id), ku, {merge: true}); Object.assign(ex, ku); nk++; } }
     if (ex) { const up = {}; if (ex.clientId !== c.id) { up.clientId = c.id; ex.clientId = c.id; moved.add(ex.clientId); } if (st && BIZ_STAGE.includes(st) && !ex.stage) up.stage = st; if (!ex.unitId) up.unitId = u.id; if (Object.keys(up).length) { await setDoc(ref("biz_contracts/" + ex.id), up, {merge: true}); nk++; } continue; }
     const d = await addDoc(collection(db, "biz_contracts"), {clientId: c.id, unitId: u.id, no, date: day(r["تاريخ العقد"]), capital: num(r["رأس المال"]), total: tot, inst: num(r["القسط"]), first: day(r["أول قسط"]) || day(r["تاريخ العقد"]), guarantee: String(r["الضمان"] || "").trim(), stage: BIZ_STAGE.includes(String(r["مرحلة التحصيل"] || "").trim()) ? String(r["مرحلة التحصيل"]).trim() : "", note: String(r["ملاحظة"] || "").slice(0, 1000), closed: false, createdAt: new Date().toISOString(), src: "excel"});
     contracts.push({id: d.id, clientId: c.id, no, total: tot}); nk++; }
