@@ -12459,7 +12459,7 @@ function trainTab(el){
 }
 function trCourse(el, c, T, P){
   const k = trMeK(), sb = trSubOf(c.id, k, P.pid), st = (sb || {}).status || "", now = Date.now(), idx = T.indexOf(c), step = Number(c.step) || idx + 1, lv = TR_LVL(step);
-  const minMs = 3 * 60e3, limMs = (Number(c.lim) || 10) * 60e3;
+  const minMs = 0, limMs = (Number(c.lim) || 10) * 60e3;
   const openAt = sb ? tsMs0(sb.openedAt) : 0, readyIn = openAt ? Math.max(0, openAt + minMs - now) : minMs;
   const endAt = st === "testing" ? tsMs0(sb.startAt) + limMs : 0, left = endAt ? Math.max(0, endAt - now) : 0, Q = c.qs || [];
   const prevOk = idx <= 0 || (trSubOf(T[idx - 1].id, k, P.pid) || {}).status === "approved";
