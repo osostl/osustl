@@ -12414,16 +12414,18 @@ const trainBadge = () => { const k = trMeK(), p = trPerson(); if (!S.train || S.
 const trAppBadge = () => { const n = Object.values(S.trSubs || {}).filter(x => x.status === "pending").length; return n ? ` (${n})` : ""; };
 
 /* لوحة الإنجاز: من جمع شهادات أكثر (من سجل الاعتماد في كل دورة) */
+const trMin = x => { const a = tsMs0(x.openedAt), b = x.at ? tsMs0(x.at) : 0; return a && b > a ? Math.round((b - a) / 60e3) : 0; };
+const trHM = m => { m = Math.round(Number(m) || 0); if (!m) return "—"; const h = Math.floor(m / 60), r = m % 60; return h ? `${h} س${r ? ` ${r} د` : ""}` : `${r} د`; };
 function trBoard(){
   const by = {};
-  (S.train || []).forEach(c => Object.entries(c.done || {}).forEach(([key, d]) => { const [who] = key.split("__"); const b = by[key] = by[key] || {key, who, name: d.name || "", wlab: d.wlab || "", n: 0, sum: 0, last: ""}; b.n++; b.sum += Math.max(0, Math.min(100, Number(d.score) || 0)); if (String(d.at || "") > b.last) b.last = String(d.at || ""); }));
+  (S.train || []).forEach(c => Object.entries(c.done || {}).forEach(([key, d]) => { const [who] = key.split("__"); const b = by[key] = by[key] || {key, who, name: d.name || "", wlab: d.wlab || "", n: 0, sum: 0, last: ""}; b.n++; b.sum += Math.max(0, Math.min(100, Number(d.score) || 0)); { const sb = (S.trSubs || {})[`${c.id}__${key}`]; b.min = (b.min || 0) + (Number(d.min) || (sb ? trMin(sb) : 0)); } if (String(d.at || "") > b.last) b.last = String(d.at || ""); }));
   /* النسبة التراكمية من 100٪: مجموع درجات الاختبارات المعتمدة ÷ عدد دورات المسار. نفس النسبة = نفس المركز */
   const L = Object.values(by).map(b => { const of = trTrack(b.who).length || 10; return {...b, of, pct: Math.round(b.sum / of * 10) / 10}; }).sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name, "ar"));
   let rk = 0, prev = null; L.forEach(b => { if (b.pct !== prev) { rk++; prev = b.pct; } b.rank = rk; });
   return L;
 }
-const trBoardHTML = (limit) => { const B = trBoard().slice(0, limit || 50); return `<div class="card"><h3 style="margin-top:0">🏅 لوحة الإنجاز</h3><p class="muted" style="margin:0 0 8px">الترتيب بالنسبة الإجمالية من 100٪: كل اختبار معتمد يضيف درجته، والنسبة تكتمل لما تخلص دورات المسار كلها. اللي نسبتهم متساوية يشتركون في نفس المركز.</p>
-  ${B.length ? `<div class="tbl"><table><thead><tr><th>المركز</th><th class="nm">الاسم</th><th class="nm">القسم</th><th>الشهادات</th><th>النسبة الإجمالية</th></tr></thead><tbody>${B.map(b => `<tr><td><b>${["", "🥇 ", "🥈 ", "🥉 "][b.rank] || ""}${b.rank}</b></td><td class="nm">${esc(b.name)}</td><td class="nm">${esc(b.wlab)}</td><td>${b.n} / ${b.of}${b.n >= b.of ? " 🏆" : ""}</td><td><b>${b.pct}%</b><div style="height:5px;border-radius:3px;background:var(--line,#e5e5e5);margin-top:3px;min-width:70px"><div style="height:5px;border-radius:3px;background:#1F5136;width:${Math.min(100, b.pct)}%"></div></div></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">ما أحد حصل على شهادة للحين. كن الأول!</div>`}</div>`; };
+const trBoardHTML = (limit) => { const B = trBoard().slice(0, limit || 50); return `<div class="card"><h3 style="margin-top:0">🏅 لوحة الإنجاز</h3><p class="muted" style="margin:0 0 8px">الترتيب بالنسبة الإجمالية من 100٪: كل اختبار معتمد يضيف درجته، والنسبة تكتمل لما تخلص دورات المسار كلها. اللي نسبتهم متساوية يشتركون في نفس المركز. الوقت المستغرق: مجموع وقت الدراسة والاختبار في الدورات المعتمدة.</p>
+  ${B.length ? `<div class="tbl"><table><thead><tr><th>المركز</th><th class="nm">الاسم</th><th class="nm">القسم</th><th>الشهادات</th><th>الوقت المستغرق</th><th>النسبة الإجمالية</th></tr></thead><tbody>${B.map(b => `<tr><td><b>${["", "🥇 ", "🥈 ", "🥉 "][b.rank] || ""}${b.rank}</b></td><td class="nm">${esc(b.name)}</td><td class="nm">${esc(b.wlab)}</td><td>${b.n} / ${b.of}${b.n >= b.of ? " 🏆" : ""}</td><td>${trHM(b.min)}</td><td><b>${b.pct}%</b><div style="height:5px;border-radius:3px;background:var(--line,#e5e5e5);margin-top:3px;min-width:70px"><div style="height:5px;border-radius:3px;background:#1F5136;width:${Math.min(100, b.pct)}%"></div></div></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">ما أحد حصل على شهادة للحين. كن الأول!</div>`}</div>`; };
 
 /* الموظف أو المدرب: مساره */
 function trainTab(el){
@@ -12578,13 +12580,16 @@ function trApproveTab(el){
     </div>`; }).join("") || `<div class="card empty">ما فيه شي هنا.</div>`}</div>`}`;
   el.querySelectorAll("[data-taf]").forEach(b => b.onclick = () => { S._taF = b.dataset.taf; render(); });
   const get = id => S.trSubs[id];
+  if (!RO() && !S._trMinFill) { S._trMinFill = true; const bf = writeBatch(db); let nf = 0;
+    Object.values(S.trSubs).filter(x => x.status === "approved" && C[x.cid]).forEach(x => { const d = ((C[x.cid].done || {})[`${x.who}__${x.pid}`]); const m = trMin(x); if (d && !d.min && m) { bf.set(ref("staffTrain/" + x.cid), {done: {[`${x.who}__${x.pid}`]: {...d, min: m}}}, {merge: true}); nf++; } });
+    if (nf) bf.commit().catch(() => {}); }
   const approve = async (x, quiet) => { const c = C[x.cid], s = sc(x); if (s == null) return false;
     const code = certCode(), now = new Date().toISOString();
     const T = trTrack(x.who), doneIds = new Set(T.filter(t => (S.trSubs[`${t.id}__${x.who}__${x.pid}`] || {}).status === "approved").map(t => t.id)); doneIds.add(c.id);
     const full = T.length >= 10 && T.every(t => doneIds.has(t.id)), tcode = full ? certCode() : "";
     const bt = writeBatch(db);
     bt.set(ref("staffTrainSub/" + x.id), {status: "approved", score: s, code, decidedAt: now, by: S.adminRole, note: (($("#tan-" + x.id) || {}).value || "").trim().slice(0, 300), ...(full ? {trackCode: tcode} : {})}, {merge: true});
-    bt.set(ref("staffTrain/" + c.id), {done: {[`${x.who}__${x.pid}`]: {name: x.name || "", wlab: x.wlab || "", score: s, code, at: now}}}, {merge: true});
+    bt.set(ref("staffTrain/" + c.id), {done: {[`${x.who}__${x.pid}`]: {name: x.name || "", wlab: x.wlab || "", score: s, code, at: now, min: trMin(x)}}}, {merge: true});
     bt.set(ref("certs/" + code), {code, kind: "staff", name: x.name || "", dept: x.wlab || "", course: c.title, step: Number(c.step) || 0, score: s, date: today(), at: now});
     if (full) bt.set(ref("certs/" + tcode), {code: tcode, kind: "staffTrack", name: x.name || "", dept: x.wlab || "", course: "مسار التطوير المهني (" + T.length + " دورات)", date: today(), at: now});
     await bt.commit(); logAction("اعتماد تدريب داخلي", `${c.title} · ${x.name} · ${s}% · ${code}${full ? " · أكمل المسار " + tcode : ""}`);
