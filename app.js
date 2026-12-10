@@ -12459,7 +12459,7 @@ function trainTab(el){
 }
 function trCourse(el, c, T, P){
   const k = trMeK(), sb = trSubOf(c.id, k, P.pid), st = (sb || {}).status || "", now = Date.now(), idx = T.indexOf(c), step = Number(c.step) || idx + 1, lv = TR_LVL(step);
-  const minMs = (Number(c.minMin) || 20) * 60e3, limMs = (Number(c.lim) || 10) * 60e3;
+  const minMs = 3 * 60e3, limMs = (Number(c.lim) || 10) * 60e3;
   const openAt = sb ? tsMs0(sb.openedAt) : 0, readyIn = openAt ? Math.max(0, openAt + minMs - now) : minMs;
   const endAt = st === "testing" ? tsMs0(sb.startAt) + limMs : 0, left = endAt ? Math.max(0, endAt - now) : 0, Q = c.qs || [];
   const prevOk = idx <= 0 || (trSubOf(T[idx - 1].id, k, P.pid) || {}).status === "approved";
@@ -12487,7 +12487,7 @@ function trCourse(el, c, T, P){
         ${c.task ? `<div style="margin-top:14px"><b>✍️ السؤال التطبيقي:</b><div style="white-space:pre-wrap;margin:4px 0">${esc(c.task)}</div><textarea id="trTask" rows="6" maxlength="3000" placeholder="اكتب إجابتك بأسلوبك"></textarea></div>` : ""}
         <button class="btn pri" id="trSubmit" style="margin-top:12px">تسليم الاختبار</button></div>`
       : `<div class="card"><div class="notice err">انتهى وقت الاختبار قبل التسليم. تواصل مع الموارد البشرية لإعادة فتحه.</div></div>`)
-    : readyIn > 0 && S._trSkip !== c.id ? `<div class="card"><div class="notice">📖 ادرس المحتوى بتمعن، ولما تجهز انتقل للاختبار.</div>${sb ? `<button class="btn pri" id="trSkip" style="margin-top:10px">⏭ الانتقال للاختبار</button>` : ""}</div>` : notice}`;
+    : readyIn > 0 ? `<div class="card"><div class="notice">📖 ادرس المحتوى بتمعن. زر بدء الاختبار يظهر لك بعد 3 دقائق من فتح الدورة.</div></div>` : notice}`;
   $("#trBack").onclick = () => { S._trO = null; S._trTesting = false; clearInterval(S._trTick); render(); };
   if ($("#trSkip")) $("#trSkip").onclick = () => { S._trSkip = c.id; render(); };
   if ($("#trStart")) $("#trStart").onclick = async e => { if (!$("#trAgree").checked) return toast("اقرأ التنويه وضع علامة الإقرار أول");
